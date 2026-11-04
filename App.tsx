@@ -15,6 +15,7 @@ import { AutoHeightTextarea } from '@/components/ui/auto-height-textarea';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Toaster, notify } from '@/components/ui/toast';
 import { TextReveal, TextShimmer } from '@/components/ui/text-effect';
+import { Highlight, useHighlightSlots } from '@/components/ui/highlight';
 import {
     Dialog, DialogContent, DialogDescription, DialogTitle,
 } from '@/components/ui/dialog';
@@ -115,6 +116,17 @@ export default function TarotApp() {
     const [useFullDeck, setUseFullDeck] = useState(false);
     const [showDeckInfo, setShowDeckInfo] = useState(false);
     const [vp, setVp] = useState<Vp>({ w: 1280, h: 800, mobile: false });
+
+    /**
+     * 牌阵选择器的高亮块
+     *
+     * hover 单独存一份状态：高亮要同时响应"悬停"和"选中"两种意图，
+     * 而且悬停优先 —— 鼠标停在 B 上时，高亮应该在 B 而不是仍停在选中的 A。
+     * 这也是 Animate UI 那个 Highlight 描述的 "on click, on hover or with a
+     * controlled value" 里的受控用法。
+     */
+    const [spreadHover, setSpreadHover] = useState<number | null>(null);
+    const { setNode: setSpreadNode, style: spreadSlots } = useHighlightSlots(SPREADS.length);
 
     const timerRef = useRef<number | null>(null);
     const questionRef = useRef<HTMLTextAreaElement | null>(null);
@@ -607,18 +619,46 @@ export default function TarotApp() {
 
                     <div className="fixed inset-x-0 bottom-0 z-30 pb-7 pt-20 bg-gradient-to-t from-canvas via-canvas/92 to-transparent">
                         <div className="flex flex-col items-center gap-5 px-4">
-                            <div className="flex flex-wrap justify-center gap-2">
-                                {SPREADS.map((s) => {
+                            {/*
+                             * 高亮块滑过去，而不是"旧项灭、新项亮"。
+                             *
+                             * 原来选中项靠自己换底色 + 边框 + 阴影来表达，
+                             * 三项同时跳变，读起来是"这里重建了一次"；
+                             * 高亮块滑过去读起来是"同一个东西移动到了这里"，
+                             * 后者才是更高级的那一种（也解释了为什么
+                             * Animate UI 专门为这个模式做了一个组件）。
+                             *
+                             * 父容器 relative 是高亮块定位的前提。
+                             */}
+                            <div
+                                className="relative flex flex-wrap justify-center gap-2"
+                                style={spreadSlots}
+                                onMouseLeave={() => setSpreadHover(null)}
+                            >
+                                <Highlight
+                                    groupId="spread-picker"
+                                    activeIndex={SPREADS.findIndex((s) => s.id === spread.id)}
+                                    hoverIndex={spreadHover}
+                                    className="bg-white border border-indigo-200 shadow-[0_10px_26px_-12px_rgba(99,102,241,0.5)]"
+                                />
+                                {SPREADS.map((s, i) => {
                                     const active = s.id === spread.id;
                                     const Icon = s.icon;
                                     return (
                                         <button
                                             key={s.id}
+                                            ref={setSpreadNode(i)}
                                             onClick={() => changeSpread(s)}
-                                            className={`flex items-center gap-2 rounded-full px-4 py-2.5 text-xs-plus border transition-all duration-300 active:scale-95 ${
-                                                active
-                                                    ? 'bg-white border-indigo-200 text-indigo-700 shadow-[0_10px_26px_-12px_rgba(99,102,241,0.5)]'
-                                                    : 'bg-white/55 border-white text-slate-500 hover:bg-white hover:text-slate-700'
+                                            onMouseEnter={() => setSpreadHover(i)}
+                                            /*
+                                             * 高亮块在底下，条目自己不再换底色/边框 ——
+                                             * 只保留文字与图标的颜色变化，否则两层
+                                             * 背景会叠在一起，边缘出现双线。
+                                             */
+                                            className={`relative z-10 flex items-center gap-2 rounded-full px-4 py-2.5 text-xs-plus border transition-colors duration-300 active:scale-95 ${
+                                                active || spreadHover === i
+                                                    ? 'border-transparent text-indigo-700'
+                                                    : 'border-transparent text-slate-500 hover:text-slate-700'
                                             }`}
                                         >
                                             <Icon size={14} strokeWidth={1.6} className={active ? 'text-indigo-500' : 'text-slate-400'} />
