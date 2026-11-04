@@ -49,8 +49,8 @@ interface CardStageProps {
     /**
      * 选牌阶段牌阵空位的上边界（屏幕 y）
      *
-     * 由 App 传入标题下沿的实测位置。空位布局要躲开它，但又不能写死一个
-     * 数字 —— 标题字号、行数、移动端断点都会让它变。测出来传进来最稳。
+     * 由 App 传入顶栏下沿的实测位置。空位布局要躲开顶栏，但又不能写死一个
+     * 数字 —— 顶栏高度、移动端断点都会让它变。测出来传进来最稳。
      */
     slotTopBound?: number;
 }
@@ -340,7 +340,7 @@ export const CardStage: React.FC<CardStageProps> = ({
         () => ({
             deckSize: deck.length,
             // 屏幕坐标 → 舞台中心坐标
-            topBound: (slotTopBound ?? vp.h * 0.22) - vp.h / 2,
+            topBound: (slotTopBound ?? vp.h * 0.09) - vp.h / 2,
         }),
         [deck.length, slotTopBound, vp.h]
     );

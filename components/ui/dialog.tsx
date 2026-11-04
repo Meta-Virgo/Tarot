@@ -67,7 +67,6 @@ const DialogContent = React.forwardRef<
             {children}
             {showClose && (
                 <RadixDialog.Close
-                    title="Close"
                     aria-label="Close"
                     className={cn(
                         'absolute right-4 top-4 w-7 h-7 flex items-center justify-center rounded-full',

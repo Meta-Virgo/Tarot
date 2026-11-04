@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
-    Sparkles, Loader2, Minimize2, Info, Eye, KeyRound, Trash2, Check, Shuffle, Layers
+    Sparkles, Loader2, Minimize2, Eye, KeyRound, Trash2, Check, Shuffle, Layers
 } from 'lucide-react';
 import { SPREADS, DECKS } from './constants';
 import { CardInstance, Spread } from './types';
@@ -12,7 +12,6 @@ import { CardStage, EntryRect, Phase } from './components/stage/CardStage';
 import { DriftWall } from './components/stage/DriftWall';
 import { Vp } from './components/stage/layouts';
 import { AutoHeightTextarea } from '@/components/ui/auto-height-textarea';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Toaster, notify } from '@/components/ui/toast';
 import { TextReveal, TextShimmer } from '@/components/ui/text-effect';
 import { Highlight, useHighlightSlots } from '@/components/ui/highlight';
@@ -114,7 +113,6 @@ export default function TarotApp() {
 
     /* ---------------- 其它 ---------------- */
     const [useFullDeck, setUseFullDeck] = useState(false);
-    const [showDeckInfo, setShowDeckInfo] = useState(false);
     const [vp, setVp] = useState<Vp>({ w: 1280, h: 800, mobile: false });
 
     /**
@@ -131,22 +129,26 @@ export default function TarotApp() {
     const timerRef = useRef<number | null>(null);
     const questionRef = useRef<HTMLTextAreaElement | null>(null);
     /*
-     * 选牌标题的下沿，实测后传给 CardStage。
+     * 顶栏的下沿，实测后传给 CardStage。
      *
-     * 牌阵空位要躲开这个标题，但它的位置取决于字号、行数和断点，
+     * 牌阵空位不能顶到顶栏上去，但顶栏高度取决于字号、内边距和断点，
      * 写死一个数字迟早对不上。所以量出来。
+     *
+     * 这里原来量的是选牌标题（"Draw 5 cards / Picked 0 / 5"）。
+     * 那行标题删掉之后，屏幕上方就只剩顶栏了，于是改量顶栏 ——
+     * 空位因此能用上整块空出来的高度，而不是继续给一行不存在的标题让位。
      */
-    const pickHeaderRef = useRef<HTMLDivElement | null>(null);
-    const [pickHeaderBottom, setPickHeaderBottom] = useState<number | undefined>(undefined);
+    const topBarRef = useRef<HTMLElement | null>(null);
+    const [topBarBottom, setTopBarBottom] = useState<number | undefined>(undefined);
     const readingSentences = useMemo(() => splitReading(aiReading), [aiReading]);
 
     useEffect(() => {
         if (phase !== 'pick') return;
-        const el = pickHeaderRef.current;
+        const el = topBarRef.current;
         if (!el) return;
-        const measure = () => setPickHeaderBottom(el.getBoundingClientRect().bottom);
+        const measure = () => setTopBarBottom(el.getBoundingClientRect().bottom);
         measure();
-        // 字体加载完、或文案从 "Picked 4 / 5" 变长变短都可能改变高度
+        // 字体加载完、或断点切换都可能改变顶栏高度
         const ro = new ResizeObserver(measure);
         ro.observe(el);
         return () => ro.disconnect();
@@ -411,13 +413,10 @@ export default function TarotApp() {
 
     return (
         /*
-         * TooltipProvider 包在最外层：tooltip 需要共享一个延迟计时器，
-         * 各挂一个的话，鼠标从钥匙扫到说明按钮会重新等一遍延迟。
-         *
-         * delayDuration 取 300ms（原生 title 约 1 秒且不可调）——
-         * 够快，但扫过一排图标时又不会一路弹个不停。
+         * 外层 fragment 只负责一件事：把 Toaster 留在主容器外面。
+         * 主容器是 overflow-hidden 的且自带 isolation，toast 挂在它里面会被裁掉。
          */
-        <TooltipProvider delayDuration={300}>
+        <>
         <div className="relative min-h-screen bg-canvas text-slate-800 font-sans overflow-hidden">
             {/* 背景氛围 */}
             <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
@@ -472,31 +471,24 @@ export default function TarotApp() {
                     entryRects={entryRects}
                     shiftX={stageShiftX}
                     shiftY={stageShiftY}
-                    slotTopBound={pickHeaderBottom}
+                    slotTopBound={topBarBottom}
                 />
             )}
 
             {/* 顶栏 */}
-            <header className="fixed top-0 inset-x-0 z-40 px-4 md:px-6 py-5 flex items-center justify-between">
+            <header ref={topBarRef} className="fixed top-0 inset-x-0 z-40 px-4 md:px-6 py-5 flex items-center justify-between">
                 <div className="w-9" aria-hidden="true" />
                 <button onClick={resetGame} className="flex flex-col items-center group">
                     <h1 className="text-base md:text-lg font-serif text-slate-700 tracking-[0.34em] font-light">ORACLE</h1>
                     <div className="w-0 group-hover:w-full h-[1px] bg-indigo-300 mt-1.5 transition-all duration-500" />
                 </button>
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <button
-                            onClick={() => openKeyModal(false)}
-                            aria-label={savedKey ? `DeepSeek key set (${maskApiKey(savedKey)})` : 'Set your DeepSeek API key'}
-                            className={`w-9 h-9 flex items-center justify-center rounded-full border transition-all duration-300 backdrop-blur-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 ${savedKey ? 'text-indigo-500 bg-indigo-50/70 border-indigo-100 hover:bg-indigo-100/70' : 'text-slate-400 bg-white/60 border-white hover:text-indigo-500 hover:bg-white'}`}
-                        >
-                            <KeyRound size={16} />
-                        </button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                        {savedKey ? `DeepSeek key set · ${maskApiKey(savedKey)}` : 'Set your DeepSeek API key'}
-                    </TooltipContent>
-                </Tooltip>
+                <button
+                    onClick={() => openKeyModal(false)}
+                    aria-label={savedKey ? `DeepSeek key set (${maskApiKey(savedKey)})` : 'Set your DeepSeek API key'}
+                    className={`w-9 h-9 flex items-center justify-center rounded-full border transition-all duration-300 backdrop-blur-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 ${savedKey ? 'text-indigo-500 bg-indigo-50/70 border-indigo-100 hover:bg-indigo-100/70' : 'text-slate-400 bg-white/60 border-white hover:text-indigo-500 hover:bg-white'}`}
+                >
+                    <KeyRound size={16} />
+                </button>
             </header>
 
             {/* ================= 阶段一 UI ================= */}
@@ -572,18 +564,6 @@ export default function TarotApp() {
                                         <Layers size={12} strokeWidth={1.6} />
                                         {useFullDeck ? 'Full deck · 78 cards' : 'Major Arcana · 22 cards'}
                                     </button>
-                                    <Tooltip>
-                                        <TooltipTrigger asChild>
-                                            <button
-                                                onClick={() => setShowDeckInfo(true)}
-                                                aria-label="About the decks"
-                                                className="rounded-full p-1.5 text-slate-300 transition-colors hover:bg-indigo-50/70 hover:text-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60"
-                                            >
-                                                <Info size={11} />
-                                            </button>
-                                        </TooltipTrigger>
-                                        <TooltipContent>About the decks</TooltipContent>
-                                    </Tooltip>
                                 </div>
 
                                 {/*
@@ -591,22 +571,17 @@ export default function TarotApp() {
                                  * 只是没写字时压淡一档 —— 写完字它会沉下去，
                                  * 那一瞬间就是"可以开始了"的提示。
                                  */}
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <button
-                                            onClick={startShuffle}
-                                            aria-label="Begin the shuffle"
-                                            className={`group flex h-9 w-9 items-center justify-center rounded-full text-white transition-all duration-500 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 ${
-                                                userQuestion.trim()
-                                                    ? 'bg-slate-800 shadow-[0_10px_24px_-12px_rgba(30,41,59,0.75)] hover:bg-indigo-600'
-                                                    : 'bg-slate-800/55 hover:bg-indigo-600'
-                                            }`}
-                                        >
-                                            <Shuffle size={14} className="transition-transform duration-700 group-hover:rotate-180" />
-                                        </button>
-                                    </TooltipTrigger>
-                                    <TooltipContent>Begin the shuffle</TooltipContent>
-                                </Tooltip>
+                                <button
+                                    onClick={startShuffle}
+                                    aria-label="Begin the shuffle"
+                                    className={`group flex h-9 w-9 items-center justify-center rounded-full text-white transition-all duration-500 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 ${
+                                        userQuestion.trim()
+                                            ? 'bg-slate-800 shadow-[0_10px_24px_-12px_rgba(30,41,59,0.75)] hover:bg-indigo-600'
+                                            : 'bg-slate-800/55 hover:bg-indigo-600'
+                                    }`}
+                                >
+                                    <Shuffle size={14} className="transition-transform duration-700 group-hover:rotate-180" />
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -633,11 +608,6 @@ export default function TarotApp() {
             {/* ================= 阶段三 UI：选牌阵 ================= */}
             {phase === 'spread' && (
                 <>
-                    <div className="fixed top-24 inset-x-0 z-30 text-center pointer-events-none px-6">
-                        <h2 className="font-serif text-lg md:text-xl text-slate-700 tracking-[0.26em]">Choose a spread</h2>
-                        <p className="mt-2 text-tiny text-slate-400 tracking-[0.18em]">Switch the spread and the cards rearrange</p>
-                    </div>
-
                     <div className="fixed inset-x-0 bottom-0 z-30 pb-7 pt-20 bg-gradient-to-t from-canvas via-canvas/92 to-transparent">
                         <div className="flex flex-col items-center gap-5 px-4">
                             {/*
@@ -702,19 +672,12 @@ export default function TarotApp() {
             )}
 
             {/* ================= 阶段四 UI：展开选牌 ================= */}
-            {phase === 'pick' && (
-                <div
-                    ref={pickHeaderRef}
-                    className="fixed top-24 inset-x-0 z-30 text-center pointer-events-none px-6"
-                >
-                    <h2 className="font-serif text-lg md:text-xl text-slate-700 tracking-[0.26em]">
-                        Draw {spread.cardCount} {spread.cardCount === 1 ? 'card' : 'cards'}
-                    </h2>
-                    <p className="mt-2 text-tiny text-slate-400 tracking-[0.18em]">
-                        Picked {chosen.length} / {spread.cardCount}
-                    </p>
-                </div>
-            )}
+            {/*
+             * 这里原来有一行 "Draw 5 cards / Picked 4 / 5"。
+             *
+             * 删掉之后，选牌阶段屏幕上方是空的 —— 空位布局因此不再需要
+             * 躲开一行标题，上边界改由牌堆上沿和舞台顶部共同决定。
+             */}
 
             {/*
              * 阶段五 UI：解读
@@ -784,7 +747,6 @@ export default function TarotApp() {
                                     <button
                                         onClick={() => setShowAiModal(false)}
                                         aria-label="Back to the cards"
-                                        title="Back to the cards"
                                         className="text-slate-400 hover:text-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 rounded"
                                     >
                                         <Minimize2 size={17} />
@@ -852,29 +814,6 @@ export default function TarotApp() {
             })()}
 
             {/* ================= 弹窗 ================= */}
-            {/*
-             * 牌组说明
-             *
-             * 换掉手写的 `fixed inset-0` + onClick 关闭。视觉参数（白底 90%、
-             * rounded-2xl、border-white、shadow-2xl、max-w-xs、居中）逐项保留，
-             * 换来的行为是：ESC 可关、焦点锁在弹窗内、关闭后焦点回到那个 ⓘ 按钮、
-             * 背景滚动被锁住、屏幕阅读器能读出这是一层对话框。
-             */}
-            <Dialog open={showDeckInfo} onOpenChange={setShowDeckInfo}>
-                <DialogContent className="max-w-xs p-6 text-center">
-                    <DialogTitle className="text-sm mb-4 tracking-widest">
-                        DECK INFO
-                    </DialogTitle>
-                    <DialogDescription className="sr-only">
-                        What the Major Arcana and the full 78-card deck are for.
-                    </DialogDescription>
-                    <div className="space-y-4 text-xs text-slate-600 leading-relaxed text-left">
-                        <p><strong className="text-indigo-600">Major Arcana (22)</strong> — the large themes and archetypes of a life. Best for the wider direction.</p>
-                        <p><strong className="text-indigo-600">Full deck (78)</strong> — adds the 56 minor cards (Wands, Cups, Swords, Pentacles) for the everyday and the emotional.</p>
-                    </div>
-                </DialogContent>
-            </Dialog>
-
             {/*
              * API Key
              *
@@ -944,11 +883,10 @@ export default function TarotApp() {
         </div>
 
         {/*
-         * 通知容器。放在 TooltipProvider 里面、主容器外面：
-         * 主容器是 overflow-hidden 的且自带 isolation，toast 挂在它外面
-         * 才不会被裁掉，也不必跟它的层叠上下文纠缠。
+         * 通知容器。挂在主容器外面：主容器是 overflow-hidden 的且自带 isolation，
+         * toast 只有挂在它外面才不会被裁掉，也不必跟它的层叠上下文纠缠。
          */}
         <Toaster />
-        </TooltipProvider>
+        </>
     );
 }
