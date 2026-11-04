@@ -130,7 +130,27 @@ export default function TarotApp() {
 
     const timerRef = useRef<number | null>(null);
     const questionRef = useRef<HTMLTextAreaElement | null>(null);
+    /*
+     * 选牌标题的下沿，实测后传给 CardStage。
+     *
+     * 牌阵空位要躲开这个标题，但它的位置取决于字号、行数和断点，
+     * 写死一个数字迟早对不上。所以量出来。
+     */
+    const pickHeaderRef = useRef<HTMLDivElement | null>(null);
+    const [pickHeaderBottom, setPickHeaderBottom] = useState<number | undefined>(undefined);
     const readingSentences = useMemo(() => splitReading(aiReading), [aiReading]);
+
+    useEffect(() => {
+        if (phase !== 'pick') return;
+        const el = pickHeaderRef.current;
+        if (!el) return;
+        const measure = () => setPickHeaderBottom(el.getBoundingClientRect().bottom);
+        measure();
+        // 字体加载完、或文案从 "Picked 4 / 5" 变长变短都可能改变高度
+        const ro = new ResizeObserver(measure);
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, [phase, spread.cardCount]);
 
     useEffect(() => {
         setSavedKey(getStoredApiKey());
@@ -452,6 +472,7 @@ export default function TarotApp() {
                     entryRects={entryRects}
                     shiftX={stageShiftX}
                     shiftY={stageShiftY}
+                    slotTopBound={pickHeaderBottom}
                 />
             )}
 
@@ -682,27 +703,17 @@ export default function TarotApp() {
 
             {/* ================= 阶段四 UI：展开选牌 ================= */}
             {phase === 'pick' && (
-                <>
-                    <div className="fixed top-24 inset-x-0 z-30 text-center pointer-events-none px-6">
-                        <h2 className="font-serif text-lg md:text-xl text-slate-700 tracking-[0.26em]">
-                            Draw {spread.cardCount} {spread.cardCount === 1 ? 'card' : 'cards'}
-                        </h2>
-                        <p className="mt-2 text-tiny text-slate-400 tracking-[0.18em]">
-                            Picked {chosen.length} / {spread.cardCount}
-                        </p>
-                    </div>
-
-                    <div className="fixed inset-x-0 bottom-0 z-30 pb-8 pt-16 bg-gradient-to-t from-canvas via-canvas/90 to-transparent pointer-events-none">
-                        <div className="flex items-center justify-center gap-2.5">
-                            {Array.from({ length: spread.cardCount }).map((_, i) => (
-                                <div
-                                    key={i}
-                                    className={`w-2 h-2 rounded-full transition-all duration-500 ${i < chosen.length ? 'bg-indigo-500 scale-125' : 'bg-slate-300/70'}`}
-                                />
-                            ))}
-                        </div>
-                    </div>
-                </>
+                <div
+                    ref={pickHeaderRef}
+                    className="fixed top-24 inset-x-0 z-30 text-center pointer-events-none px-6"
+                >
+                    <h2 className="font-serif text-lg md:text-xl text-slate-700 tracking-[0.26em]">
+                        Draw {spread.cardCount} {spread.cardCount === 1 ? 'card' : 'cards'}
+                    </h2>
+                    <p className="mt-2 text-tiny text-slate-400 tracking-[0.18em]">
+                        Picked {chosen.length} / {spread.cardCount}
+                    </p>
+                </div>
             )}
 
             {/*

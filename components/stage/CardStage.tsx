@@ -46,6 +46,13 @@ interface CardStageProps {
     shiftX?: number;
     /** 整体垂直位移（移动端 reading 阶段给底部抽屉让位） */
     shiftY?: number;
+    /**
+     * 选牌阶段牌阵空位的上边界（屏幕 y）
+     *
+     * 由 App 传入标题下沿的实测位置。空位布局要躲开它，但又不能写死一个
+     * 数字 —— 标题字号、行数、移动端断点都会让它变。测出来传进来最稳。
+     */
+    slotTopBound?: number;
 }
 
 /**
@@ -320,7 +327,24 @@ export const CardStage: React.FC<CardStageProps> = ({
     entryRects,
     shiftX = 0,
     shiftY = 0,
+    slotTopBound,
 }) => {
+    /**
+     * 选牌阶段空位与落位共用同一份参数
+     *
+     * 这两处必须完全一致 —— 注释里写的是"落在虚线框里，尺寸与框完全一致"，
+     * 各算各的就会让落位的牌和虚线框错开几个像素，看着像没对齐。
+     * 所以合成一个函数，谁都不许自己再调一遍 slotHintPose。
+     */
+    const slotContext = useMemo(
+        () => ({
+            deckSize: deck.length,
+            // 屏幕坐标 → 舞台中心坐标
+            topBound: (slotTopBound ?? vp.h * 0.22) - vp.h / 2,
+        }),
+        [deck.length, slotTopBound, vp.h]
+    );
+
     const slots = useMemo(() => {
         const map = new Map<string, Slot>();
 
@@ -335,7 +359,7 @@ export const CardStage: React.FC<CardStageProps> = ({
                         // 选牌阶段落在虚线框里，尺寸与框完全一致；进入解读再放大
                         pose:
                             phase === 'pick'
-                                ? slotHintPose(slot, spread.layout, vp)
+                                ? slotHintPose(slot, spread.layout, vp, slotContext)
                                 : placedPose(slot, spread.layout, vp),
                         faceUp: true,
                         interactive: phase === 'reading',
@@ -433,7 +457,7 @@ export const CardStage: React.FC<CardStageProps> = ({
 
         return map;
         // 悬停已不在依赖里：鼠标进出不触发任何布局重算
-    }, [deck, phase, spread.layout, vp, reserved, chosen]);
+    }, [deck, phase, spread.layout, vp, reserved, chosen, slotContext]);
 
     const spring = springFor(phase);
 
@@ -442,7 +466,8 @@ export const CardStage: React.FC<CardStageProps> = ({
             {/* pick 阶段的牌阵空位 */}
             {phase === 'pick' &&
                 Array.from({ length: spread.cardCount }).map((_, i) => {
-                    const p = slotHintPose(i, spread.layout, vp);
+                    // 和落位的牌共用 slotContext，两边永远对齐
+                    const p = slotHintPose(i, spread.layout, vp, slotContext);
                     const filled = chosen.length > i;
                     return (
                         <div

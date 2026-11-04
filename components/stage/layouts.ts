@@ -9,6 +9,15 @@
 export const CARD_W = 120;
 export const CARD_H = 188;
 
+/**
+ * 牌落到牌阵位上时的放大系数（"填充感"）
+ *
+ * 单独提出来是因为它同时决定了两件事：牌最后多大，以及牌阵的纵向间距
+ * 要留多少才不互相压住。原来这个 1.04 只出现在 placedPose 里，间距那边
+ * 是另一个写死的数，两者差了一点，牌就叠上了。
+ */
+const PLACED_LIFT = 1.04;
+
 export interface Pose {
     x: number;
     y: number;
@@ -285,6 +294,38 @@ const SPREAD_GAP_X = (vp: Vp) => (vp.mobile ? 88 : 152);
 
 export type SpreadLayout = 'single' | 'row' | 'diamond';
 
+/**
+ * diamond 牌阵的基础几何
+ *
+ * 抽出来是因为它被两处用：spread 阶段的"预览"和 reading 阶段的"落位"。
+ * 两处牌的缩放不同（落位要多乘 PLACED_LIFT），所以纵向间距也必须不同 ——
+ * 各自按自己的实际高度算，而不是共用一个常数。
+ */
+const diamondBase = (vp: Vp) => ({
+    gapX: vp.mobile ? 88 : 140,
+    scale: vp.mobile ? 0.66 : 0.74,
+    offsetY: vp.mobile ? 0 : -48,
+});
+
+/** 一张牌在给定缩放、给定倾角下的轴对齐高度 */
+const rotatedH = (scale: number, deg: number): number => {
+    const r = (deg * Math.PI) / 180;
+    return CARD_H * scale * Math.cos(r) + CARD_W * scale * Math.sin(r);
+};
+
+/**
+ * 落位时 diamond 的纵向间距
+ *
+ * 这是"最后一张牌把牌阵盖住"的根因：原先把间距写死 139，正好等于
+ * CARD_H × 0.74 —— 也就是按**预览**尺寸算的"上下刚好贴住"。
+ * 但落位的牌是 0.74 × 1.04，高 144.7px，加上 1.6° 旋转撑到 147.2px，
+ * 139 就短了 8px，上下两张各压进中间那张。
+ *
+ * 所以这里按落位后的真实高度反推，并留 8px 呼吸让菱形读得出四个方向。
+ */
+const diamondPlacedGap = (scale: number, vp: Vp): number =>
+    Math.ceil(rotatedH(scale, 1.6) + (vp.mobile ? 6 : 8));
+
 /** 牌阵中各位置的坐标。index 与 SPREADS 里的 positions 一一对应 */
 export const spreadPose = (index: number, layout: SpreadLayout, vp: Vp): Pose => {
     const gx = SPREAD_GAP_X(vp);
@@ -304,26 +345,23 @@ export const spreadPose = (index: number, layout: SpreadLayout, vp: Vp): Pose =>
     }
 
     // diamond：0 中 / 1 左 / 2 右 / 3 下 / 4 上
-    // 上下两张要完整露出来，所以纵向间距必须大于缩小后的牌高，
-    // 同时给顶部的标题和底部的按钮留出空间，整体略微上移。
-    const dGapX = vp.mobile ? 88 : 140;
-    const dGapY = vp.mobile ? 128 : 139;
-    const dScale = vp.mobile ? 0.66 : 0.74;
-    const dOffsetY = vp.mobile ? 0 : -48;
+    const { gapX, scale, offsetY } = diamondBase(vp);
+    // 预览刻意排得紧凑（间距 ≈ 缩放后牌高），落位时再用更大的间距
+    const gapY = Math.round(scale * CARD_H);
 
     const at: Record<number, [number, number]> = {
         0: [0, 0],
-        1: [-dGapX, 0],
-        2: [dGapX, 0],
-        3: [0, dGapY],
-        4: [0, -dGapY],
+        1: [-gapX, 0],
+        2: [gapX, 0],
+        3: [0, gapY],
+        4: [0, -gapY],
     };
     const [x, y] = at[index] ?? [0, 0];
     return base({
         x,
-        y: y + dOffsetY,
+        y: y + offsetY,
         rotate: index === 0 ? 0 : (index % 2 === 0 ? 1.6 : -1.6),
-        scale: dScale,
+        scale,
         z: index === 0 ? 14 : 10,
     });
 };
@@ -345,12 +383,28 @@ export const fanMetrics = (total: number, vp: Vp) => {
     const step = perRow > 1 ? Math.min(vp.mobile ? 16 : 26, maxW / (perRow - 1)) : 0;
     const scale = vp.mobile ? 0.44 : 0.56;
     const rowGap = CARD_H * scale * (vp.mobile ? 0.56 : 0.7);
-    return { rows, perRow, step, scale, rowGap };
+    /** 牌堆中心相对舞台中心的纵向偏移 */
+    const baseY = vp.mobile ? 128 : 160;
+    return { rows, perRow, step, scale, rowGap, baseY };
+};
+
+/**
+ * 牌堆最上沿的屏幕 y
+ *
+ * 选牌阶段的牌阵空位必须待在这条线以上，否则会被牌堆压住。
+ * 这里把 fanPose 的几何反算出来，让"上面的空位该多小"跟着牌堆走，
+ * 而不是各写一套常数、然后慢慢对不上。
+ */
+export const fanTopEdge = (total: number, vp: Vp): number => {
+    const { rows, rowGap, scale, baseY } = fanMetrics(total, vp);
+    const topRowY = baseY + (0 - (rows - 1) / 2) * rowGap;
+    // jitterY 最大向上 5.5px，弧度的 t² 项只会往下加，所以取它最小值即可
+    return vp.h / 2 + topRowY - 5.5 - (CARD_H * scale) / 2;
 };
 
 /** 整副牌展开：按行铺成略带弧度的牌面，行内大幅重叠 */
 export const fanPose = (index: number, total: number, vp: Vp): Pose => {
-    const { rows, perRow, step, scale, rowGap } = fanMetrics(total, vp);
+    const { rows, perRow, step, scale, rowGap, baseY } = fanMetrics(total, vp);
 
     const row = Math.min(rows - 1, Math.floor(index / perRow));
     const col = index - row * perRow;
@@ -359,8 +413,6 @@ export const fanPose = (index: number, total: number, vp: Vp): Pose => {
     const totalW = step * (count - 1);
     const mid = (count - 1) / 2;
     const t = mid === 0 ? 0 : (col - mid) / mid; // -1 ~ 1
-
-    const baseY = vp.mobile ? 128 : 160;
 
     // 手工发牌的手感：每张牌略微歪一点、错一点，避免排成一块整齐的砖
     const jitterY = (rand(index * 3 + 11) - 0.5) * (vp.mobile ? 7 : 11);
@@ -394,16 +446,108 @@ export const fanPose = (index: number, total: number, vp: Vp): Pose => {
 /* 其它                                                                */
 /* ------------------------------------------------------------------ */
 
-/** 选牌阶段牌阵空位的提示坐标：缩小并上移，给下方牌堆让出空间 */
-export const slotHintPose = (index: number, layout: SpreadLayout, vp: Vp): Pose => {
+/**
+ * 选牌阶段牌阵空位的坐标
+ *
+ * 这里的纵向间距**不能**直接沿用 spreadPose 的 dGapY，那是给解读阶段算的 ——
+ * 那时屏幕上方只有标题，下面也没有牌堆，5 张牌阵铺得开。
+ *
+ * 选牌阶段不一样：上面是 "Draw 5 cards / Picked 4 / 5"，下面就是摊开的牌堆，
+ * 中间是一条很窄的带（1280×720 下约 299px）。而 diamond 的纵向跨度是
+ * 2 × dGapY = 278px，光间距就几乎吃满，再加上牌自身的高度必然溢出 ——
+ * 于是最上面那个空位压住计数器文字，最下面那个插进牌堆里被盖住。
+ *
+ * diamond 的三个纵向位置（上/中/下）**共用同一个 x**，所以它们彼此也会重叠，
+ * 这是比"躲开标题"更硬的约束：中心距必须大于一张牌高。三个约束一起解：
+ *
+ *   1. 上下不打架：      gap >= cardH
+ *   2. 整列装进 band：   2 × gap + cardH <= band
+ *   ⇒ cardH <= band / 3
+ *
+ * 所以缩放是**由可用高度反推**出来的，不是先定缩放再撞墙。
+ */
+export const slotHintPose = (
+    index: number,
+    layout: SpreadLayout,
+    vp: Vp,
+    /*
+     * 牌堆规模和标题下沿由调用方传入：这两件事属于当前屏幕状态，
+     * 布局层不该自己去猜 deck 多长、标题多高。
+     */
+    ctx?: { deckSize: number; topBound: number }
+): Pose => {
     const p = spreadPose(index, layout, vp);
-    return base({ ...p, y: p.y - (vp.mobile ? 12 : 18), scale: p.scale * 0.7, z: 1 });
+
+    if (layout !== 'diamond' || !ctx) {
+        return base({ ...p, y: p.y - (vp.mobile ? 12 : 18), scale: p.scale * 0.7, z: 1 });
+    }
+
+    const stageCenterY = vp.h / 2;
+    // band 的上下沿用舞台坐标表示（ctx.topBound 已是舞台坐标）
+    // 两侧各留一点余量，否则空位会正好贴着标题下沿/牌堆上沿
+    const pad = vp.mobile ? 8 : 14;
+    const bandTop = ctx.topBound + pad;
+    const bandBottom = fanTopEdge(ctx.deckSize, vp) - stageCenterY - pad;
+    const band = Math.max(0, bandBottom - bandTop);
+
+    /*
+     * 解三个约束，而不是"先定尺寸再看会不会撞"：
+     *
+     *   1. 不和标题/牌堆冲突： 2 × gapY + cardH <= band
+     *   2. 三个纵向位置共用同一个 x，彼此不能贴在一起
+     *   3. diamond 要读得出是菱形 —— 相邻两张之间得留出看得见的缝
+     *
+     * 把 gapY = cardH + minGap 代进约束 1：
+     *   3 × cardH + 2 × minGap <= band  ⇒  cardH <= (band - 2 × minGap) / 3
+     *
+     * 只满足"不重叠"是不够的：那会让上下两张牌几乎贴住，菱形塌成一根竖条。
+     * minGap 就是这个缝隙的下限。
+     */
+    const minGap = vp.mobile ? 12 : 18;
+    const cardH = Math.min(
+        CARD_H * p.scale * 0.7,
+        Math.max(CARD_H * 0.32, (band - 2 * minGap) / 3)
+    );
+    const hintScale = cardH / CARD_H;
+
+    // 先按"留出 minGap"排，装不下才回退到刚好不重叠
+    const gapY = Math.min(
+        vp.mobile ? 128 : 139,
+        Math.max(cardH + minGap, Math.min(cardH, band / 2 - cardH / 2 - 4))
+    );
+
+    // 整列在 band 里居中，而不是沿用解读阶段的 dOffsetY
+    const centerY = (bandTop + bandBottom) / 2;
+    const y = centerY + (index === 3 ? gapY : index === 4 ? -gapY : 0);
+
+    return base({ ...p, y, scale: hintScale, z: 1 });
 };
 
 /** 抽中的牌落到牌阵位上时的"填充感"抬起 */
 export const placedPose = (index: number, layout: SpreadLayout, vp: Vp): Pose => {
     const p = spreadPose(index, layout, vp);
-    return base({ ...p, scale: p.scale * 1.04, z: 30 });
+    const scale = p.scale * PLACED_LIFT;
+
+    if (layout !== 'diamond') {
+        return base({ ...p, scale, z: 30 });
+    }
+
+    /*
+     * diamond 落位时要把纵向间距撑开。
+     *
+     * spreadPose 的间距是按**预览**尺寸算的（紧凑，让选牌阵型一眼看全），
+     * 但落位的牌大 4%，继续用预览间距就会上下相压 —— 也就是用户看到的
+     * "最后一张牌把牌阵盖住"。所以这里只对 diamond 重算纵向位置，
+     * 横向和整体偏移沿用 spreadPose，保证落点和预览框是同一个中心。
+     *
+     * 注意 offsetY 必须一起带上：spreadPose 已经把整体上移算进 p.y 了，
+     * 直接换成 ±gapY 会把它丢掉，整列就往下掉。
+     */
+    const { offsetY } = diamondBase(vp);
+    const gapY = diamondPlacedGap(scale, vp);
+    const y = index === 3 ? offsetY + gapY : index === 4 ? offsetY - gapY : p.y;
+
+    return base({ ...p, y, scale, z: 30 });
 };
 
 /** 未被需要的牌退到后方 */
