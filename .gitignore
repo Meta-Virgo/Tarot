@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# 验证产物：Playwright 截图与 playwright-cli 的会话快照/日志
+output
+.playwright-cli

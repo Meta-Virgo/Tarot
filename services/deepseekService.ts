@@ -80,10 +80,35 @@ const readApiKey = (): string => getStoredApiKey() || normalizeKey(readEnvKey())
 /** 判断当前是否已有可用的 Key */
 export const hasApiKey = (): boolean => Boolean(readApiKey());
 
-class DeepSeekError extends Error {
-    constructor(public code: string, message?: string) {
-        super(message || code);
-        this.name = "DeepSeekError";
+/**
+ * 解读失败的类型
+ *
+ * 原来这些分支都 return 成一句友好字符串，调用方拿到的和一次正常解读
+ * **类型上完全一样** —— 分不清"这是牌说的话"还是报错，也没法针对
+ * 401（去换 Key）和 402（去充值）给不同动作。
+ *
+ * 现在改成抛这个错误：UI 能按 code 分流，正文只放真正的解读。
+ */
+export type ReadingErrorCode =
+    | "API_KEY_MISSING"
+    | "API_KEY_INVALID"
+    | "INSUFFICIENT_BALANCE"
+    | "RATE_LIMIT"
+    | "BAD_REQUEST"
+    | "TIMEOUT"
+    | "NETWORK"
+    | "EMPTY_RESPONSE"
+    | "HTTP_ERROR"
+    | "UNKNOWN";
+
+export class ReadingError extends Error {
+    constructor(
+        public code: ReadingErrorCode,
+        /** 服务端返回的原始详情，用于控制台排查，不直接给用户看 */
+        public detail?: string
+    ) {
+        super(detail || code);
+        this.name = "ReadingError";
     }
 }
 
@@ -93,7 +118,7 @@ const chatCompletion = async (
     userPrompt: string
 ): Promise<string> => {
     const apiKey = normalizeKey(readApiKey());
-    if (!apiKey) throw new DeepSeekError("API_KEY_MISSING");
+    if (!apiKey) throw new ReadingError("API_KEY_MISSING");
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -119,8 +144,8 @@ const chatCompletion = async (
         });
     } catch (error: any) {
         clearTimeout(timer);
-        if (error?.name === "AbortError") throw new DeepSeekError("TIMEOUT");
-        throw new DeepSeekError("NETWORK", error?.message);
+        if (error?.name === "AbortError") throw new ReadingError("TIMEOUT");
+        throw new ReadingError("NETWORK", error?.message);
     }
     clearTimeout(timer);
 
@@ -136,22 +161,22 @@ const chatCompletion = async (
 
         switch (response.status) {
             case 401:
-                throw new DeepSeekError("API_KEY_INVALID", detail);
+                throw new ReadingError("API_KEY_INVALID", detail);
             case 402:
-                throw new DeepSeekError("INSUFFICIENT_BALANCE", detail);
+                throw new ReadingError("INSUFFICIENT_BALANCE", detail);
             case 429:
-                throw new DeepSeekError("RATE_LIMIT", detail);
+                throw new ReadingError("RATE_LIMIT", detail);
             case 400:
-                throw new DeepSeekError("BAD_REQUEST", detail);
+                throw new ReadingError("BAD_REQUEST", detail);
             default:
-                throw new DeepSeekError("HTTP_ERROR", `HTTP ${response.status} ${detail}`);
+                throw new ReadingError("HTTP_ERROR", `HTTP ${response.status} ${detail}`);
         }
     }
 
     const data = await response.json();
     const content = data?.choices?.[0]?.message?.content;
     if (!content || !String(content).trim()) {
-        throw new DeepSeekError("EMPTY_RESPONSE");
+        throw new ReadingError("EMPTY_RESPONSE");
     }
     return String(content).trim();
 };
@@ -185,29 +210,92 @@ ${cardDesc}
 
 Begin the reading.`;
 
-    try {
-        return await chatCompletion(SYSTEM_PROMPT, userPrompt);
-    } catch (error: any) {
-        console.error("DeepSeek API Error:", error);
+    return await chatCompletion(SYSTEM_PROMPT, userPrompt);
+};
 
-        const code = error instanceof DeepSeekError ? error.code : "UNKNOWN";
-        switch (code) {
-            case "API_KEY_MISSING":
-                return "No DeepSeek API key yet — click the key icon in the top right corner.";
-            case "API_KEY_INVALID":
-                return "That DeepSeek API key is invalid or expired. Click the key icon in the top right corner to enter it again.";
-            case "INSUFFICIENT_BALANCE":
-                return "The cards have gone quiet — your DeepSeek balance is used up. Top up and ask again.";
-            case "RATE_LIMIT":
-                return "Too many people asking at once. Give it a moment, then try again.";
-            case "TIMEOUT":
-                return "The connection to the other side took too long. Try once more.";
-            case "NETWORK":
-                return "Could not reach the DeepSeek service. Check your network or proxy and retry.";
-            case "EMPTY_RESPONSE":
-                return "Silence this time — nothing clear came back. Draw again.";
-            default:
-                return "Something interfered with the reading. Please try again shortly.";
-        }
-    }
+/**
+ * 面向用户的错误文案与可选动作
+ *
+ * 文案保持原来的语气（原来它们是当正文显示的），但归属变了：
+ * 现在进 toast，正文位置留给真正的解读。
+ *
+ * action 只在"用户能立刻做点什么"时给：换 Key / 重试。
+ * 充值那种要跳走的事不给按钮 —— 点一下没反应比不给更糟。
+ */
+export const READING_ERROR_HINT: Record<
+    ReadingErrorCode,
+    { message: string; action?: { label: string; kind: "key" | "retry" } }
+> = {
+    API_KEY_MISSING: {
+        message: "No DeepSeek API key yet. Add one to let the cards speak.",
+        action: { label: "Add key", kind: "key" },
+    },
+    API_KEY_INVALID: {
+        message: "That DeepSeek key is invalid or expired.",
+        action: { label: "Enter a new key", kind: "key" },
+    },
+    INSUFFICIENT_BALANCE: {
+        message: "The cards have gone quiet — your DeepSeek balance is used up.",
+    },
+    RATE_LIMIT: {
+        message: "Too many people asking at once. Give it a moment.",
+        action: { label: "Try again", kind: "retry" },
+    },
+    BAD_REQUEST: {
+        message: "The reading could not be composed this time.",
+        action: { label: "Try again", kind: "retry" },
+    },
+    TIMEOUT: {
+        message: "The connection to the other side took too long.",
+        action: { label: "Try again", kind: "retry" },
+    },
+    NETWORK: {
+        message: "Could not reach the DeepSeek service. Check your network or proxy.",
+        action: { label: "Try again", kind: "retry" },
+    },
+    EMPTY_RESPONSE: {
+        message: "Silence this time — nothing clear came back.",
+        action: { label: "Try again", kind: "retry" },
+    },
+    HTTP_ERROR: {
+        message: "Something interfered with the reading.",
+        action: { label: "Try again", kind: "retry" },
+    },
+    UNKNOWN: {
+        message: "Something interfered with the reading.",
+        action: { label: "Try again", kind: "retry" },
+    },
+};
+
+/** 把任意异常收敛成 ReadingError，UI 只需要处理这一种 */
+export const toReadingError = (error: unknown): ReadingError => {
+    if (error instanceof ReadingError) return error;
+    console.error("DeepSeek API Error (unclassified):", error);
+    return new ReadingError("UNKNOWN");
+};
+
+/**
+ * 整理服务端返回的 error.message，供 toast 的第二行显示。
+ *
+ * DeepSeek 401 的原文形如：
+ *   "Authentication Fails, Your api key: ****1234 is invalid (request_id: 07c247c5-…)"
+ *
+ * 这一整行直接塞给用户是错的：request_id 是给支持团队排查用的，
+ * 对用户没有任何意义，只会让 toast 变成一段看不懂的技术文本。
+ * 这里剥掉请求 ID，并压缩成一句短语。
+ *
+ * 注意只剥我们认得的部分：认不出来就原样返回，不做猜测式改写 ——
+ * 与其把信息改错，不如让它稍微啰嗦一点。
+ */
+export const humanizeErrorDetail = (detail?: string): string | undefined => {
+    if (!detail) return undefined;
+
+    // 去掉 "(request_id: xxx)" 这类括号尾巴
+    const withoutRequestId = detail.replace(/\s*\(request_id:[^)]*\)/i, "").trim();
+
+    // "Authentication Fails, Your api key: ****1234 is invalid" -> "api key ****1234 is invalid"
+    const keyMatch = withoutRequestId.match(/api key[:\s]+(\*+\d+)\s+is invalid/i);
+    if (keyMatch) return `api key ${keyMatch[1]} is invalid`;
+
+    return withoutRequestId || undefined;
 };

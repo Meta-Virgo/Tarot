@@ -234,6 +234,27 @@ export const CardStage: React.FC<CardStageProps> = ({
                         key={card.uuid}
                         data-stage-card={card.uuid}
                         className="absolute left-1/2 top-1/2"
+                        /*
+                         * 键盘可达性。
+                         *
+                         * 原来这里是纯 onClick 的 div：鼠标能点，键盘完全进不来 ——
+                         * 牌阵阶段选牌是整条流程的主交互，用不了 Tab/Enter
+                         * 就等于这个应用对键盘用户是坏的。
+                         *
+                         * interactive 为真时才挂 role/tabIndex：牌阵以外的阶段
+                         * 这些牌只是动画元素，不该出现在 Tab 序列里，也不该被
+                         * 屏幕阅读器当成按钮念出来（那会是一百多个无效节点）。
+                         */
+                        role={slot.interactive ? 'button' : undefined}
+                        tabIndex={slot.interactive ? 0 : undefined}
+                        aria-label={
+                            slot.interactive
+                                ? slot.faceUp
+                                    ? `Read ${card.name}`
+                                    : 'Draw this card'
+                                : undefined
+                        }
+                        aria-hidden={slot.interactive ? undefined : true}
                         style={{
                             width: CARD_W,
                             height: CARD_H,
@@ -268,6 +289,13 @@ export const CardStage: React.FC<CardStageProps> = ({
                         onClick={() => slot.interactive && onPick(card)}
                         onMouseEnter={() => slot.interactive && onHover(card.uuid)}
                         onMouseLeave={() => slot.interactive && onHover(null)}
+                        onKeyDown={(e) => {
+                            if (!slot.interactive) return;
+                            // 只认 Enter/Space，否则方向键、Tab 会被 preventDefault 掉
+                            if (e.key !== 'Enter' && e.key !== ' ') return;
+                            e.preventDefault();
+                            onPick(card);
+                        }}
                     >
                         <StageCard card={card} faceUp={slot.faceUp} />
                     </motion.div>

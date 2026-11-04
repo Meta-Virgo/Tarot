@@ -8,6 +8,24 @@
     --font-serif: 'Songti SC', 'STSong', 'Noto Serif SC', 'SimSun', ui-serif, Georgia,
         'Times New Roman', serif;
 
+    /*
+     * ---------------- 语义色 token ----------------
+     *
+     * 注册成 @theme 之后会生成 bg-canvas / border-hairline / text-ink-soft 这些
+     * 真工具类，新组件（components/ui/）一律走 token，不再散写 #f3f4f8 这类字面量。
+     *
+     * 这一步本身不改变任何像素：下面每个值都是从现有类名字面量里原样抄出来的
+     * （bg-[#f3f4f8] / bg-white/95 / border-white / text-slate-800 …）。
+     * 它的意义是给 C 阶段留一个"改一处、全局跟着变"的把手。
+     */
+    --color-canvas: #f3f4f8;
+    --color-panel: #ffffff;
+    --color-hairline: #e2e8f0;
+    --color-ink: #1e293b;
+    --color-ink-soft: #64748b;
+    --color-ink-faint: #cbd5e1;
+    --color-accent: #6366f1;
+
     --animate-float: float 6s ease-in-out infinite;
     --animate-spin-slow: spin 20s linear infinite;
     --animate-spin-ultra-slow: spin 120s linear infinite;
@@ -40,6 +58,25 @@
     @keyframes breathing {
         0%, 100% { opacity: 0.4; transform: scale(0.98); }
         50% { opacity: 0.8; transform: scale(1.02); }
+    }
+
+    /*
+     * 底部抽屉：从下方滑入。
+     *
+     * 用 translateY(100%) 而不是改 max-height 或 bottom：
+     * translate 是合成层属性，整段动画不触发重排，面板里的滚动容器
+     * 也不会在动画过程中被反复重新测量。
+     *
+     * 曲线 (0.32, 0.72, 0, 1) 和 StageCard 的翻牌曲线同一条 ——
+     * 抽屉和翻牌都是"苹果式"的通用变换，用同一条曲线整个 app 的手感才是一套。
+     */
+    @keyframes sheetUp {
+        from { opacity: 0; transform: translateY(100%); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes sheetDown {
+        from { opacity: 1; transform: translateY(0); }
+        to { opacity: 0; transform: translateY(100%); }
     }
 }
 

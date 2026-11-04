@@ -5,11 +5,20 @@ import {
 import { SPREADS, DECKS } from './constants';
 import { CardInstance, Spread } from './types';
 import {
-    getTarotReading, hasApiKey, saveApiKey, clearApiKey, getStoredApiKey, maskApiKey
+    getTarotReading, hasApiKey, saveApiKey, clearApiKey, getStoredApiKey, maskApiKey,
+    READING_ERROR_HINT, toReadingError, humanizeErrorDetail, type ReadingErrorCode
 } from './services/deepseekService';
 import { CardStage, EntryRect, Phase } from './components/stage/CardStage';
 import { DriftWall } from './components/stage/DriftWall';
 import { Vp } from './components/stage/layouts';
+import { AutoHeightTextarea } from '@/components/ui/auto-height-textarea';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { Toaster, notify } from '@/components/ui/toast';
+import {
+    Dialog, DialogContent, DialogDescription, DialogTitle,
+} from '@/components/ui/dialog';
+import { BottomSheet, BottomSheetContent } from '@/components/ui/bottom-sheet';
+import { cn } from '@/lib/utils';
 
 /**
  * 把解读文本拆成句子，用于逐句渐显。
@@ -74,6 +83,15 @@ export default function TarotApp() {
     /* ---------------- 输入与解读 ---------------- */
     const [userQuestion, setUserQuestion] = useState('');
     const [aiReading, setAiReading] = useState('');
+    /**
+     * 上一次解读失败的原因。
+     *
+     * 和 aiReading 分开存，是因为它们是两件不同的事：
+     * aiReading 是"牌说了什么"，这个是"这次为什么没说成"。
+     * 原来两者共用一个字符串变量，于是一次网络失败会占住正文位置，
+     * 用户既看不到牌义、又以为那是解读内容。
+     */
+    const [aiError, setAiError] = useState<ReadingErrorCode | null>(null);
     const [isAiLoading, setIsAiLoading] = useState(false);
     const [showAiModal, setShowAiModal] = useState(false);
 
@@ -106,18 +124,11 @@ export default function TarotApp() {
     }, []);
 
     /**
-     * 提问框跟着字长自己长高。
+     * 提问框跟着字长自己长高这一步，已经搬进 components/ui/auto-height-textarea。
      *
-     * 先用 auto 把高度归零再读 scrollHeight —— 不这么做，textarea 只会保留
-     * 上一次撑开的高度，删字时不会缩回去。
-     * 上限 120px（约五行）：再多就让框自己滚，否则一块纸会长满半个屏。
+     * 逻辑一字未改（先归零再读 scrollHeight、上限 120px），只是从这里挪走了：
+     * 让 App 少挂一个副作用，也让它能被别处复用。
      */
-    useEffect(() => {
-        const el = questionRef.current;
-        if (!el) return;
-        el.style.height = 'auto';
-        el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
-    }, [userQuestion, phase]);
 
     /* ---------------- 流程动作 ---------------- */
 
@@ -170,6 +181,7 @@ export default function TarotApp() {
         setRevealedCards([]);
         setCurrentReading(null);
         setAiReading('');
+        setAiError(null);
         setShowAiModal(false);
         setPhase('shuffle');
 
@@ -231,6 +243,7 @@ export default function TarotApp() {
         setRevealedCards([]);
         setCurrentReading(null);
         setAiReading('');
+        setAiError(null);
         setShowAiModal(false);
         setHoverId(null);
         setEntryRects(null);
@@ -285,12 +298,35 @@ export default function TarotApp() {
         if (isAiLoading) return;
         setIsAiLoading(true);
         setShowAiModal(true);
+        // 重新抽一次之前先把上一次的失败清掉，否则用户会看到旧报错
+        setAiError(null);
         try {
             const text = await getTarotReading(userQuestion, spread, chosen);
             setAiReading(text);
         } catch (e) {
-            console.error(e);
-            setAiReading('The connection dropped. Try again.');
+            /*
+             * 失败不再写进 aiReading。
+             *
+             * 正文位置留给牌义，错误交给 toast —— 这样"牌在说话"和
+             * "这次没说成"在视觉上是两件事，而不是挤在同一块纸上。
+             * code 决定给什么动作：Key 相关直接开弹窗，其余给重试。
+             */
+            const err = toReadingError(e);
+            setAiError(err.code);
+
+            const hint = READING_ERROR_HINT[err.code];
+            notify.error(hint.message, {
+                description: humanizeErrorDetail(err.detail),
+                action: hint.action
+                    ? {
+                          label: hint.action.label,
+                          onClick: () =>
+                              hint.action!.kind === 'key'
+                                  ? openKeyModal(true)
+                                  : requestReading(),
+                      }
+                    : undefined,
+            });
         } finally {
             setIsAiLoading(false);
         }
@@ -298,6 +334,14 @@ export default function TarotApp() {
 
     const handleActionClick = () => {
         if (aiReading) { setShowAiModal(true); return; }
+        /*
+         * 上一次失败了：这次点击直接重来。
+         *
+         * 不能落到下面那句 `if (!hasApiKey())` —— 401（Key 失效）的情况下
+         * hasApiKey() 仍然是 true，会一路走到 requestReading 用同一个坏 Key
+         * 再失败一次，用户看着像"点了没反应"。重试由这里明确接住。
+         */
+        if (aiError) { requestReading(); return; }
         if (isAiLoading) return;
         if (!hasApiKey()) { openKeyModal(true); return; }
         requestReading();
@@ -310,6 +354,14 @@ export default function TarotApp() {
     const activeReading = currentReading !== null ? chosen[currentReading] : null;
 
     return (
+        /*
+         * TooltipProvider 包在最外层：tooltip 需要共享一个延迟计时器，
+         * 各挂一个的话，鼠标从钥匙扫到说明按钮会重新等一遍延迟。
+         *
+         * delayDuration 取 300ms（原生 title 约 1 秒且不可调）——
+         * 够快，但扫过一排图标时又不会一路弹个不停。
+         */
+        <TooltipProvider delayDuration={300}>
         <div className="relative min-h-screen bg-[#f3f4f8] text-slate-800 font-sans overflow-hidden">
             {/* 背景氛围 */}
             <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
@@ -376,13 +428,20 @@ export default function TarotApp() {
                     <h1 className="text-base md:text-lg font-serif text-slate-700 tracking-[0.34em] font-light">ORACLE</h1>
                     <div className="w-0 group-hover:w-full h-[1px] bg-indigo-300 mt-1.5 transition-all duration-500" />
                 </button>
-                <button
-                    onClick={() => openKeyModal(false)}
-                    title={savedKey ? `DeepSeek key set (${maskApiKey(savedKey)})` : 'Set your DeepSeek API key'}
-                    className={`w-9 h-9 flex items-center justify-center rounded-full border transition-all duration-300 backdrop-blur-sm ${savedKey ? 'text-indigo-500 bg-indigo-50/70 border-indigo-100 hover:bg-indigo-100/70' : 'text-slate-400 bg-white/60 border-white hover:text-indigo-500 hover:bg-white'}`}
-                >
-                    <KeyRound size={16} />
-                </button>
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <button
+                            onClick={() => openKeyModal(false)}
+                            aria-label={savedKey ? `DeepSeek key set (${maskApiKey(savedKey)})` : 'Set your DeepSeek API key'}
+                            className={`w-9 h-9 flex items-center justify-center rounded-full border transition-all duration-300 backdrop-blur-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 ${savedKey ? 'text-indigo-500 bg-indigo-50/70 border-indigo-100 hover:bg-indigo-100/70' : 'text-slate-400 bg-white/60 border-white hover:text-indigo-500 hover:bg-white'}`}
+                        >
+                            <KeyRound size={16} />
+                        </button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        {savedKey ? `DeepSeek key set · ${maskApiKey(savedKey)}` : 'Set your DeepSeek API key'}
+                    </TooltipContent>
+                </Tooltip>
             </header>
 
             {/* ================= 阶段一 UI ================= */}
@@ -433,7 +492,7 @@ export default function TarotApp() {
                     <div className="relative w-full max-w-[476px]">
                         <div className="absolute -inset-1 rounded-[30px] bg-gradient-to-r from-indigo-100/80 to-white/0 blur-lg" />
                         <div className="relative rounded-[22px] border border-white bg-white/90 px-5 pt-[18px] pb-3 backdrop-blur-md shadow-[0_18px_46px_-24px_rgba(15,23,42,0.3)] transition-colors duration-300 focus-within:border-indigo-100">
-                            <textarea
+                            <AutoHeightTextarea
                                 ref={questionRef}
                                 rows={1}
                                 value={userQuestion}
@@ -445,7 +504,7 @@ export default function TarotApp() {
                                     startShuffle();
                                 }}
                                 placeholder="Write what you want to ask…"
-                                className="custom-scrollbar block w-full resize-none overflow-y-auto border-none bg-transparent font-serif text-[14px] leading-6 tracking-wide text-slate-700 outline-none placeholder:text-slate-400 focus:outline-none focus:ring-0"
+                                className="font-serif text-sm leading-6 tracking-wide text-ink placeholder:text-ink-soft/70"
                                 style={{ height: 24 }}
                             />
 
@@ -458,13 +517,18 @@ export default function TarotApp() {
                                         <Layers size={12} strokeWidth={1.6} />
                                         {useFullDeck ? 'Full deck · 78 cards' : 'Major Arcana · 22 cards'}
                                     </button>
-                                    <button
-                                        onClick={() => setShowDeckInfo(true)}
-                                        title="About the decks"
-                                        className="rounded-full p-1.5 text-slate-300 transition-colors hover:bg-indigo-50/70 hover:text-indigo-500"
-                                    >
-                                        <Info size={11} />
-                                    </button>
+                                    <Tooltip>
+                                        <TooltipTrigger asChild>
+                                            <button
+                                                onClick={() => setShowDeckInfo(true)}
+                                                aria-label="About the decks"
+                                                className="rounded-full p-1.5 text-slate-300 transition-colors hover:bg-indigo-50/70 hover:text-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60"
+                                            >
+                                                <Info size={11} />
+                                            </button>
+                                        </TooltipTrigger>
+                                        <TooltipContent>About the decks</TooltipContent>
+                                    </Tooltip>
                                 </div>
 
                                 {/*
@@ -472,18 +536,22 @@ export default function TarotApp() {
                                  * 只是没写字时压淡一档 —— 写完字它会沉下去，
                                  * 那一瞬间就是"可以开始了"的提示。
                                  */}
-                                <button
-                                    onClick={startShuffle}
-                                    title="Begin the shuffle"
-                                    aria-label="Begin the shuffle"
-                                    className={`group flex h-9 w-9 items-center justify-center rounded-full text-white transition-all duration-500 active:scale-95 ${
-                                        userQuestion.trim()
-                                            ? 'bg-slate-800 shadow-[0_10px_24px_-12px_rgba(30,41,59,0.75)] hover:bg-indigo-600'
-                                            : 'bg-slate-800/55 hover:bg-indigo-600'
-                                    }`}
-                                >
-                                    <Shuffle size={14} className="transition-transform duration-700 group-hover:rotate-180" />
-                                </button>
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <button
+                                            onClick={startShuffle}
+                                            aria-label="Begin the shuffle"
+                                            className={`group flex h-9 w-9 items-center justify-center rounded-full text-white transition-all duration-500 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 ${
+                                                userQuestion.trim()
+                                                    ? 'bg-slate-800 shadow-[0_10px_24px_-12px_rgba(30,41,59,0.75)] hover:bg-indigo-600'
+                                                    : 'bg-slate-800/55 hover:bg-indigo-600'
+                                            }`}
+                                        >
+                                            <Shuffle size={14} className="transition-transform duration-700 group-hover:rotate-180" />
+                                        </button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>Begin the shuffle</TooltipContent>
+                                </Tooltip>
                             </div>
                         </div>
                     </div>
@@ -565,12 +633,16 @@ export default function TarotApp() {
                 </>
             )}
 
-            {/* ================= 阶段五 UI：解读 ================= */}
-            {phase === 'reading' && (
-                <div className={`fixed z-30 ${vp.mobile ? 'inset-x-0 bottom-0 px-3 pb-3' : 'right-0 top-0 bottom-0 w-[408px] p-6 flex flex-col justify-center'}`}>
-                    <div className={`bg-white/95 backdrop-blur-xl border border-white rounded-3xl shadow-[0_24px_70px_-30px_rgba(15,23,42,0.3)] flex flex-col ${vp.mobile ? 'max-h-[46vh] p-5' : 'h-[600px] p-7'}`}>
-                        {vp.mobile && <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-3" />}
-
+            {/*
+             * 阶段五 UI：解读
+             *
+             * 用一个立即执行的箭头函数，是为了在 JSX 里先算出 ReadingPanel
+             * 再决定把它放进抽屉还是固定栏 —— 面板本体只写一份，
+             * 手机与桌面共用，避免两边各维护一套而慢慢长歪。
+             */}
+            {phase === 'reading' && (() => {
+                const ReadingPanel = (
+                    <div className={`bg-white/95 backdrop-blur-xl border border-white shadow-[0_24px_70px_-30px_rgba(15,23,42,0.3)] flex flex-col ${vp.mobile ? 'max-h-[46vh] rounded-t-3xl rounded-b-none p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]' : 'h-[600px] rounded-3xl p-7'}`}>
                         {!showAiModal ? (
                             <div className="flex-1 flex flex-col min-h-0">
                                 <div className="text-center pb-4 border-b border-slate-100">
@@ -612,7 +684,7 @@ export default function TarotApp() {
                                 >
                                     {isAiLoading ? <Loader2 className="animate-spin" size={15} /> : <Sparkles size={15} />}
                                     <span className="text-[10px] tracking-[0.22em] font-bold">
-                                        {isAiLoading ? 'CONNECTING...' : aiReading ? 'READ AGAIN' : 'REVEAL PROPHECY'}
+                                        {isAiLoading ? 'CONNECTING...' : aiReading ? 'READ AGAIN' : aiError ? 'TRY AGAIN' : 'REVEAL PROPHECY'}
                                     </span>
                                 </button>
                             </div>
@@ -620,7 +692,12 @@ export default function TarotApp() {
                             <div className="flex-1 flex flex-col min-h-0 animate-fade-in">
                                 <div className="flex justify-between items-center pb-4 border-b border-slate-100">
                                     <span className="text-[10px] font-serif text-indigo-600 tracking-[0.2em] uppercase font-bold">The Prophecy</span>
-                                    <button onClick={() => setShowAiModal(false)} className="text-slate-400 hover:text-slate-800 transition-colors">
+                                    <button
+                                        onClick={() => setShowAiModal(false)}
+                                        aria-label="Back to the cards"
+                                        title="Back to the cards"
+                                        className="text-slate-400 hover:text-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 rounded"
+                                    >
                                         <Minimize2 size={17} />
                                     </button>
                                 </div>
@@ -648,70 +725,130 @@ export default function TarotApp() {
                             </div>
                         )}
                     </div>
-                </div>
-            )}
+                );
+
+                /*
+                 * 手机：抽屉。桌面：右侧固定栏，保持原样。
+                 *
+                 * 两者的差异只有"从哪进来"：抽屉自下而上滑入并允许点遮罩关闭，
+                 * 固定栏就在那儿。面板本身是同一个 React 元素，不复制两份。
+                 *
+                 * 为什么手机端可以做成模态：进入 reading 阶段时牌已经全部抽完，
+                 * 牌阵也已经放大翻开了，用户接下来要做的事就是读牌义、换一张读、
+                 * 或点 REVEAL PROPHECY —— 都在面板里面，没有"必须点到底下的牌"
+                 * 这个动作。所以锁住背景是安全的，还顺带拿到了滚动锁与焦点陷阱。
+                 */
+                return vp.mobile ? (
+                    <BottomSheet open onOpenChange={(open) => { if (!open) setShowAiModal(false); }}>
+                        <BottomSheetContent aria-describedby={undefined}>
+                            {ReadingPanel}
+                        </BottomSheetContent>
+                    </BottomSheet>
+                ) : (
+                    <div className="fixed z-30 right-0 top-0 bottom-0 w-[408px] p-6 flex flex-col justify-center">
+                        {ReadingPanel}
+                    </div>
+                );
+            })()}
 
             {/* ================= 弹窗 ================= */}
-            {showDeckInfo && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-white/20 backdrop-blur-sm p-6" onClick={() => setShowDeckInfo(false)}>
-                    <div className="bg-white/90 backdrop-blur-xl rounded-2xl p-6 shadow-2xl border border-white max-w-xs animate-fade-in text-center">
-                        <h3 className="text-sm font-serif text-slate-800 mb-4 tracking-widest">DECK INFO</h3>
-                        <div className="space-y-4 text-xs text-slate-600 leading-relaxed text-left">
-                            <p><strong className="text-indigo-600">Major Arcana (22)</strong> — the large themes and archetypes of a life. Best for the wider direction.</p>
-                            <p><strong className="text-indigo-600">Full deck (78)</strong> — adds the 56 minor cards (Wands, Cups, Swords, Pentacles) for the everyday and the emotional.</p>
-                        </div>
+            {/*
+             * 牌组说明
+             *
+             * 换掉手写的 `fixed inset-0` + onClick 关闭。视觉参数（白底 90%、
+             * rounded-2xl、border-white、shadow-2xl、max-w-xs、居中）逐项保留，
+             * 换来的行为是：ESC 可关、焦点锁在弹窗内、关闭后焦点回到那个 ⓘ 按钮、
+             * 背景滚动被锁住、屏幕阅读器能读出这是一层对话框。
+             */}
+            <Dialog open={showDeckInfo} onOpenChange={setShowDeckInfo}>
+                <DialogContent className="max-w-xs p-6 text-center">
+                    <DialogTitle className="text-sm mb-4 tracking-widest">
+                        DECK INFO
+                    </DialogTitle>
+                    <DialogDescription className="sr-only">
+                        What the Major Arcana and the full 78-card deck are for.
+                    </DialogDescription>
+                    <div className="space-y-4 text-xs text-slate-600 leading-relaxed text-left">
+                        <p><strong className="text-indigo-600">Major Arcana (22)</strong> — the large themes and archetypes of a life. Best for the wider direction.</p>
+                        <p><strong className="text-indigo-600">Full deck (78)</strong> — adds the 56 minor cards (Wands, Cups, Swords, Pentacles) for the everyday and the emotional.</p>
                     </div>
-                </div>
-            )}
+                </DialogContent>
+            </Dialog>
 
-            {showKeyModal && (
-                <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/10 backdrop-blur-md p-6" onClick={closeKeyModal}>
-                    <div className="w-full max-w-sm bg-white/95 backdrop-blur-xl rounded-2xl p-7 shadow-2xl border border-white animate-fade-in" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex flex-col items-center text-center mb-6">
-                            <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-500 flex items-center justify-center mb-4">
-                                <KeyRound size={20} strokeWidth={1.5} />
-                            </div>
-                            <h3 className="font-serif text-base text-slate-800 tracking-[0.2em]">DEEPSEEK API</h3>
-                            <p className="mt-3 text-xs text-slate-400 leading-relaxed font-light">
-                                Your own key, your own account — the reading is billed to you.
-                                <br />
-                                It is kept in this browser only.
-                            </p>
+            {/*
+             * API Key
+             *
+             * showClose={false}：原设计里这个弹窗没有右上角关闭按钮 ——
+             * 关掉它的方式是点遮罩、按 ESC，或存完自动关。给一个 X 会改变
+             * 版面，A 阶段不做视觉改动，所以保留原样，只补上行为。
+             */}
+            <Dialog open={showKeyModal} onOpenChange={(open) => { if (!open) closeKeyModal(); }}>
+                <DialogContent showClose={false} className="max-w-sm p-7">
+                    <div className="flex flex-col items-center text-center mb-6">
+                        <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-500 flex items-center justify-center mb-4">
+                            <KeyRound size={20} strokeWidth={1.5} />
                         </div>
-
-                        {savedKey && (
-                            <div className="mb-4 flex items-center justify-between gap-2 bg-indigo-50/60 border border-indigo-100/60 rounded-xl px-3 py-2">
-                                <span className="flex items-center gap-1.5 text-[11px] text-indigo-600 font-medium">
-                                    <Check size={12} /> Saved {maskApiKey(savedKey)}
-                                </span>
-                                <button onClick={handleClearKey} title="Remove the key" className="text-slate-400 hover:text-rose-500 transition-colors">
-                                    <Trash2 size={13} />
-                                </button>
-                            </div>
-                        )}
-
-                        <input
-                            type="password"
-                            value={keyInput}
-                            onChange={(e) => { setKeyInput(e.target.value); setKeyError(''); }}
-                            onKeyDown={(e) => { if (e.key === 'Enter') handleSaveKey(); }}
-                            placeholder={savedKey ? 'Paste a new key to replace it' : 'sk-...'}
-                            autoComplete="off"
-                            spellCheck={false}
-                            className="w-full bg-slate-50 border border-slate-100 focus:border-indigo-200 focus:bg-white rounded-xl px-4 py-3 text-xs text-slate-700 placeholder:text-slate-300 outline-none transition-all font-mono"
-                        />
-                        {keyError && <p className="mt-2 text-[11px] text-rose-500">{keyError}</p>}
-
-                        <button onClick={handleSaveKey} className="w-full mt-4 py-3 rounded-xl bg-slate-800 text-white text-[11px] tracking-[0.2em] font-bold hover:bg-indigo-600 transition-all active:scale-[0.98]">
-                            SAVE
-                        </button>
-
-                        <p className="mt-4 text-center text-[10px] text-slate-300 leading-relaxed">
-                            No key yet? Get one at platform.deepseek.com
-                        </p>
+                        <DialogTitle className="text-base">DEEPSEEK API</DialogTitle>
+                        <DialogDescription className="mt-3">
+                            Your own key, your own account — the reading is billed to you.
+                            <br />
+                            It is kept in this browser only.
+                        </DialogDescription>
                     </div>
-                </div>
-            )}
+
+                    {savedKey && (
+                        <div className="mb-4 flex items-center justify-between gap-2 bg-indigo-50/60 border border-indigo-100/60 rounded-xl px-3 py-2">
+                            <span className="flex items-center gap-1.5 text-[11px] text-indigo-600 font-medium">
+                                <Check size={12} /> Saved {maskApiKey(savedKey)}
+                            </span>
+                            {/*
+                             * 原来用 title="Remove the key"（原生提示）。改成
+                             * aria-label：这里的动作是明确的"删除"，屏幕阅读器
+                             * 需要的是一个名字，而不是一个悬停提示。
+                             */}
+                            <button
+                                onClick={handleClearKey}
+                                aria-label="Remove the saved key"
+                                className="text-slate-400 hover:text-rose-500 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300/60 rounded"
+                            >
+                                <Trash2 size={13} />
+                            </button>
+                        </div>
+                    )}
+
+                    <input
+                        type="password"
+                        value={keyInput}
+                        onChange={(e) => { setKeyInput(e.target.value); setKeyError(''); }}
+                        onKeyDown={(e) => { if (e.key === 'Enter') handleSaveKey(); }}
+                        placeholder={savedKey ? 'Paste a new key to replace it' : 'sk-...'}
+                        autoComplete="off"
+                        spellCheck={false}
+                        aria-label="DeepSeek API key"
+                        aria-invalid={Boolean(keyError)}
+                        className="w-full bg-slate-50 border border-slate-100 focus:border-indigo-200 focus:bg-white rounded-xl px-4 py-3 text-xs text-slate-700 placeholder:text-slate-300 outline-none transition-all font-mono"
+                    />
+                    {keyError && (
+                        <p role="alert" className="mt-2 text-[11px] text-rose-500">{keyError}</p>
+                    )}
+
+                    <button onClick={handleSaveKey} className="w-full mt-4 py-3 rounded-xl bg-slate-800 text-white text-[11px] tracking-[0.2em] font-bold hover:bg-indigo-600 transition-all active:scale-[0.98]">
+                        SAVE
+                    </button>
+
+                    <p className="mt-4 text-center text-[10px] text-slate-300 leading-relaxed">
+                        No key yet? Get one at platform.deepseek.com
+                    </p>
+                </DialogContent>
+            </Dialog>
         </div>
+
+        {/*
+         * 通知容器。放在 TooltipProvider 里面、主容器外面：
+         * 主容器是 overflow-hidden 的且自带 isolation，toast 挂在它外面
+         * 才不会被裁掉，也不必跟它的层叠上下文纠缠。
+         */}
+        <Toaster />
+        </TooltipProvider>
     );
 }
