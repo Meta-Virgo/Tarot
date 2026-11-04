@@ -386,7 +386,7 @@ export default function TarotApp() {
          * 够快，但扫过一排图标时又不会一路弹个不停。
          */
         <TooltipProvider delayDuration={300}>
-        <div className="relative min-h-screen bg-[#f3f4f8] text-slate-800 font-sans overflow-hidden">
+        <div className="relative min-h-screen bg-canvas text-slate-800 font-sans overflow-hidden">
             {/* 背景氛围 */}
             <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
                 <div className="absolute top-[-10%] left-[10%] w-[120vw] md:w-[70vw] h-[120vw] md:h-[70vw] bg-indigo-100/40 rounded-full blur-[80px] md:blur-[120px]" />
@@ -410,7 +410,7 @@ export default function TarotApp() {
                         className="absolute inset-0 z-0 pointer-events-none"
                         style={{
                             background:
-                                'radial-gradient(120% 92% at 50% 42%, #e8ecf7 0%, #dbe0ee 62%, #cfd6e6 100%)',
+                                'radial-gradient(120% 92% at 50% 42%, var(--color-canvas-deep) 0%, var(--color-canvas-mid) 62%, var(--color-canvas-edge) 100%)',
                         }}
                     />
                     <DriftWall deck={DECKS.full} vp={vp} flipKey={useFullDeck} />
@@ -422,8 +422,8 @@ export default function TarotApp() {
                      * 底部同理，牌从下方浮出来也需要一层过渡。
                      * 两条必须一样高（13vh）、一样深，少一条画面就一头重一头轻。
                      */}
-                    <div className="absolute inset-x-0 top-0 h-[13vh] z-10 pointer-events-none bg-gradient-to-b from-[#e8ecf7] to-transparent" />
-                    <div className="absolute inset-x-0 bottom-0 h-[13vh] z-10 pointer-events-none bg-gradient-to-t from-[#e8ecf7] to-transparent" />
+                    <div className="absolute inset-x-0 top-0 h-[13vh] z-10 pointer-events-none bg-gradient-to-b from-canvas-deep to-transparent" />
+                    <div className="absolute inset-x-0 bottom-0 h-[13vh] z-10 pointer-events-none bg-gradient-to-t from-canvas-deep to-transparent" />
                 </>
             )}
 
@@ -495,9 +495,9 @@ export default function TarotApp() {
                                     'radial-gradient(closest-side, rgba(238,242,251,0.99) 0%, rgba(238,242,251,0.97) 52%, rgba(238,242,251,0.72) 76%, rgba(238,242,251,0) 100%)',
                             }}
                         />
-                        <p className="relative text-[9px] tracking-[0.45em] md:tracking-[0.55em] text-slate-400 uppercase mb-4">Tarot Oracle</p>
+                        <p className="relative text-micro tracking-[0.45em] md:tracking-[0.55em] text-slate-400 uppercase mb-4">Tarot Oracle</p>
                         <h2
-                            className="relative font-serif text-[22px] md:text-[30px] text-slate-800 tracking-[0.14em] md:tracking-[0.18em] font-light"
+                            className="relative font-serif text-display md:text-display-lg text-slate-800 tracking-[0.14em] md:tracking-[0.18em] font-light"
                             style={{ textShadow: '0 0 26px rgba(238,242,251,0.95)' }}
                         >
                             WHAT DO YOU SEEK?
@@ -534,7 +534,7 @@ export default function TarotApp() {
                                 <div className="flex items-center gap-0.5">
                                     <button
                                         onClick={() => setUseFullDeck((v) => !v)}
-                                        className="flex items-center gap-1.5 rounded-full px-2 py-1.5 text-[10.5px] tracking-wide text-slate-500 transition-colors hover:bg-indigo-50/70 hover:text-indigo-600"
+                                        className="flex items-center gap-1.5 rounded-full px-2 py-1.5 text-mini tracking-wide text-slate-500 transition-colors hover:bg-indigo-50/70 hover:text-indigo-600"
                                     >
                                         <Layers size={12} strokeWidth={1.6} />
                                         {useFullDeck ? 'Full deck · 78 cards' : 'Major Arcana · 22 cards'}
@@ -591,7 +591,7 @@ export default function TarotApp() {
                      * 等待的感知时长因此更短 —— 这是两者唯一的实质区别，
                      * 所以只用在"正在等待"的地方，不当装饰。
                      */}
-                    <TextShimmer className="text-[10px] tracking-[0.45em] text-slate-400 uppercase">
+                    <TextShimmer className="text-tiny tracking-[0.45em] text-slate-400 uppercase">
                         Shuffling
                     </TextShimmer>
                 </div>
@@ -602,10 +602,10 @@ export default function TarotApp() {
                 <>
                     <div className="fixed top-24 inset-x-0 z-30 text-center pointer-events-none px-6">
                         <h2 className="font-serif text-lg md:text-xl text-slate-700 tracking-[0.26em]">Choose a spread</h2>
-                        <p className="mt-2 text-[10px] text-slate-400 tracking-[0.18em]">Switch the spread and the cards rearrange</p>
+                        <p className="mt-2 text-tiny text-slate-400 tracking-[0.18em]">Switch the spread and the cards rearrange</p>
                     </div>
 
-                    <div className="fixed inset-x-0 bottom-0 z-30 pb-7 pt-20 bg-gradient-to-t from-[#f3f4f8] via-[#f3f4f8]/92 to-transparent">
+                    <div className="fixed inset-x-0 bottom-0 z-30 pb-7 pt-20 bg-gradient-to-t from-canvas via-canvas/92 to-transparent">
                         <div className="flex flex-col items-center gap-5 px-4">
                             <div className="flex flex-wrap justify-center gap-2">
                                 {SPREADS.map((s) => {
@@ -615,7 +615,7 @@ export default function TarotApp() {
                                         <button
                                             key={s.id}
                                             onClick={() => changeSpread(s)}
-                                            className={`flex items-center gap-2 rounded-full px-4 py-2.5 text-[11px] border transition-all duration-300 active:scale-95 ${
+                                            className={`flex items-center gap-2 rounded-full px-4 py-2.5 text-xs-plus border transition-all duration-300 active:scale-95 ${
                                                 active
                                                     ? 'bg-white border-indigo-200 text-indigo-700 shadow-[0_10px_26px_-12px_rgba(99,102,241,0.5)]'
                                                     : 'bg-white/55 border-white text-slate-500 hover:bg-white hover:text-slate-700'
@@ -623,7 +623,7 @@ export default function TarotApp() {
                                         >
                                             <Icon size={14} strokeWidth={1.6} className={active ? 'text-indigo-500' : 'text-slate-400'} />
                                             <span className="tracking-wide">{s.name}</span>
-                                            <span className={`text-[9px] ${active ? 'text-indigo-400' : 'text-slate-400'}`}>{s.cardCount}</span>
+                                            <span className={`text-micro ${active ? 'text-indigo-400' : 'text-slate-400'}`}>{s.cardCount}</span>
                                         </button>
                                     );
                                 })}
@@ -631,7 +631,7 @@ export default function TarotApp() {
 
                             <button
                                 onClick={startPicking}
-                                className="px-11 py-3.5 rounded-full bg-slate-800 text-white text-[11px] tracking-[0.32em] hover:bg-indigo-600 transition-all duration-500 active:scale-95 shadow-[0_16px_40px_-16px_rgba(30,41,59,0.6)]"
+                                className="px-11 py-3.5 rounded-full bg-slate-800 text-white text-xs-plus tracking-[0.32em] hover:bg-indigo-600 transition-all duration-500 active:scale-95 shadow-[0_16px_40px_-16px_rgba(30,41,59,0.6)]"
                             >
                                 CONFIRM SPREAD
                             </button>
@@ -647,12 +647,12 @@ export default function TarotApp() {
                         <h2 className="font-serif text-lg md:text-xl text-slate-700 tracking-[0.26em]">
                             Draw {spread.cardCount} {spread.cardCount === 1 ? 'card' : 'cards'}
                         </h2>
-                        <p className="mt-2 text-[10px] text-slate-400 tracking-[0.18em]">
+                        <p className="mt-2 text-tiny text-slate-400 tracking-[0.18em]">
                             Picked {chosen.length} / {spread.cardCount}
                         </p>
                     </div>
 
-                    <div className="fixed inset-x-0 bottom-0 z-30 pb-8 pt-16 bg-gradient-to-t from-[#f3f4f8] via-[#f3f4f8]/90 to-transparent pointer-events-none">
+                    <div className="fixed inset-x-0 bottom-0 z-30 pb-8 pt-16 bg-gradient-to-t from-canvas via-canvas/90 to-transparent pointer-events-none">
                         <div className="flex items-center justify-center gap-2.5">
                             {Array.from({ length: spread.cardCount }).map((_, i) => (
                                 <div
@@ -685,20 +685,20 @@ export default function TarotApp() {
                             <div className="flex-1 flex flex-col min-h-0">
                                 <div className="text-center pb-4 border-b border-slate-100">
                                     <h3 className="font-serif text-base md:text-lg text-slate-800 tracking-wide font-medium">INSIGHT</h3>
-                                    <p className="text-[9px] text-slate-400 mt-1 uppercase tracking-[0.2em]">Mystic Interpretation</p>
+                                    <p className="text-micro text-slate-400 mt-1 uppercase tracking-[0.2em]">Mystic Interpretation</p>
                                 </div>
 
                                 <div className="flex-1 overflow-y-auto custom-scrollbar min-h-0">
                                     <div className="min-h-full flex flex-col justify-center py-4">
                                         {activeReading ? (
                                             <div className="animate-fade-in flex flex-col items-center text-center">
-                                                <div className="text-[10px] text-indigo-400 uppercase tracking-[0.3em] font-bold mb-3">
+                                                <div className="text-tiny text-indigo-400 uppercase tracking-[0.3em] font-bold mb-3">
                                                     {spread.positions[currentReading!]?.name}
                                                 </div>
                                                 <h2 className="text-xl md:text-2xl font-serif text-slate-800 font-medium mb-2">
                                                     {activeReading.name}
                                                 </h2>
-                                                <div className={`px-3 py-1 rounded-full text-[9px] uppercase tracking-widest font-medium mb-5 ${activeReading.isReversed ? 'bg-rose-50 text-rose-500' : 'bg-emerald-50 text-emerald-600'}`}>
+                                                <div className={`px-3 py-1 rounded-full text-micro uppercase tracking-widest font-medium mb-5 ${activeReading.isReversed ? 'bg-rose-50 text-rose-500' : 'bg-emerald-50 text-emerald-600'}`}>
                                                     {activeReading.isReversed ? 'Reversed' : 'Upright'}
                                                 </div>
                                                 <div className="w-10 h-[1px] bg-slate-200 mb-5" />
@@ -709,7 +709,7 @@ export default function TarotApp() {
                                         ) : (
                                             <div className="flex flex-col items-center justify-center gap-3 text-slate-300 py-10">
                                                 <Eye size={18} strokeWidth={1.2} />
-                                                <p className="text-[11px] tracking-wide">Tap a card to read it</p>
+                                                <p className="text-xs-plus tracking-wide">Tap a card to read it</p>
                                             </div>
                                         )}
                                     </div>
@@ -721,7 +721,7 @@ export default function TarotApp() {
                                     className="w-full py-3 rounded-xl flex items-center justify-center gap-2.5 border transition-all duration-500 active:scale-95 bg-slate-800 text-white hover:bg-indigo-600 border-transparent shadow-[0_14px_34px_-18px_rgba(30,41,59,0.7)] disabled:bg-slate-50 disabled:text-slate-300 disabled:border-slate-100 disabled:shadow-none"
                                 >
                                     {isAiLoading ? <Loader2 className="animate-spin" size={15} /> : <Sparkles size={15} />}
-                                    <span className="text-[10px] tracking-[0.22em] font-bold">
+                                    <span className="text-tiny tracking-[0.22em] font-bold">
                                         {isAiLoading ? 'CONNECTING...' : aiReading ? 'READ AGAIN' : aiError ? 'TRY AGAIN' : 'REVEAL PROPHECY'}
                                     </span>
                                 </button>
@@ -729,7 +729,7 @@ export default function TarotApp() {
                         ) : (
                             <div className="flex-1 flex flex-col min-h-0 animate-fade-in">
                                 <div className="flex justify-between items-center pb-4 border-b border-slate-100">
-                                    <span className="text-[10px] font-serif text-indigo-600 tracking-[0.2em] uppercase font-bold">The Prophecy</span>
+                                    <span className="text-tiny font-serif text-indigo-600 tracking-[0.2em] uppercase font-bold">The Prophecy</span>
                                     <button
                                         onClick={() => setShowAiModal(false)}
                                         aria-label="Back to the cards"
@@ -847,7 +847,7 @@ export default function TarotApp() {
 
                     {savedKey && (
                         <div className="mb-4 flex items-center justify-between gap-2 bg-indigo-50/60 border border-indigo-100/60 rounded-xl px-3 py-2">
-                            <span className="flex items-center gap-1.5 text-[11px] text-indigo-600 font-medium">
+                            <span className="flex items-center gap-1.5 text-xs-plus text-indigo-600 font-medium">
                                 <Check size={12} /> Saved {maskApiKey(savedKey)}
                             </span>
                             {/*
@@ -878,14 +878,14 @@ export default function TarotApp() {
                         className="w-full bg-slate-50 border border-slate-100 focus:border-indigo-200 focus:bg-white rounded-xl px-4 py-3 text-xs text-slate-700 placeholder:text-slate-300 outline-none transition-all font-mono"
                     />
                     {keyError && (
-                        <p role="alert" className="mt-2 text-[11px] text-rose-500">{keyError}</p>
+                        <p role="alert" className="mt-2 text-xs-plus text-rose-500">{keyError}</p>
                     )}
 
-                    <button onClick={handleSaveKey} className="w-full mt-4 py-3 rounded-xl bg-slate-800 text-white text-[11px] tracking-[0.2em] font-bold hover:bg-indigo-600 transition-all active:scale-[0.98]">
+                    <button onClick={handleSaveKey} className="w-full mt-4 py-3 rounded-xl bg-slate-800 text-white text-xs-plus tracking-[0.2em] font-bold hover:bg-indigo-600 transition-all active:scale-[0.98]">
                         SAVE
                     </button>
 
-                    <p className="mt-4 text-center text-[10px] text-slate-300 leading-relaxed">
+                    <p className="mt-4 text-center text-tiny text-slate-300 leading-relaxed">
                         No key yet? Get one at platform.deepseek.com
                     </p>
                 </DialogContent>

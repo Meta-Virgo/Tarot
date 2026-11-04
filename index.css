@@ -27,6 +27,56 @@
     --color-accent: #6366f1;
 
     /*
+     * 画布渐变与贴边渐隐
+     *
+     * 这三个值此前在 App.tsx 里以字面量出现四次（radial-gradient 一次、
+     * 上下两条 13vh 渐隐各一次、底部面板的 from-[#f3f4f8] 两次）。
+     * 它们必须成组一致：渐变的三段和贴边的起点是"同一个背景的不同位置"，
+     * 改一处而漏另一处，牌就会在边缘处出现一道接缝。
+     */
+    --color-canvas-deep: #e8ecf7;
+    --color-canvas-mid: #dbe0ee;
+    --color-canvas-edge: #cfd6e6;
+
+    /*
+     * 纸与墨
+     *
+     * 牌面是这套界面唯一的"实物"，它的纸色/墨色不该散在组件里 ——
+     * Card.tsx 里原本是四个字面量常量加五个元素色。
+     * 纸色比背景亮一档，是牌能从背景上浮起来的唯一依据。
+     */
+    --color-paper: #fdfcff;
+    --color-paper-back: #f5f4fb;
+    --color-ink-strong: #1e1d2c;
+    --color-ink-muted: #9493a6;
+    --color-ink-elem-fire: #9b5560;
+    --color-ink-elem-water: #4d7186;
+    --color-ink-elem-air: #6a7492;
+    --color-ink-elem-earth: #567a70;
+    --color-ink-elem-fallback: #746a8a;
+
+    /*
+     * ---------------- 型阶 ----------------
+     *
+     * C 阶段最明显的一处"不够高级"就来自这里：界面里散着 27 处
+     * text-[9px] / text-[10.5px] / text-[5.5px] 这样的任意值字号，
+     * 没有任何可命名的层级。问题是它不可维护 —— 想统一调大一档，
+     * 得逐个改，漏一个就有一处字号和旁边不一样，而人眼对这种事极敏感。
+     *
+     * 这里按实际用到的值定档，名字表达用途而不是像素（这样将来改值不必改名）。
+     * 注册成 --text-* 之后 Tailwind 会生成 text-micro / text-tiny 这类工具类。
+     */
+    --text-nano: 5.5px;      /* 牌面花色行：只有一线宽 */
+    --text-micro: 9px;       /* 全大写的标签、位置名 */
+    --text-tiny: 10px;       /* 次要说明、按钮文字 */
+    --text-mini: 10.5px;     /* 牌面牌名、行内小按钮 */
+    --text-xs-plus: 11px;    /* 正文小字、表单 */
+    --text-sm-plus: 11.5px;  /* 通知正文 */
+    --text-card: 9.5px;      /* 牌面顶部编号 */
+    --text-display: 22px;    /* 首页问句（移动端） */
+    --text-display-lg: 30px; /* 首页问句（桌面） */
+
+    /*
      * ---------------- 运动 token ----------------
      *
      * 抽这一层的理由：同一条曲线 cubic-bezier(0.16, 1, 0.3, 1) 在

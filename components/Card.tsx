@@ -28,23 +28,27 @@ type Theme = {
 };
 
 const THEMES: Record<string, Theme> = {
-    Fire: { ink: '#9b5560' },
-    Water: { ink: '#4d7186' },
-    Air: { ink: '#6a7492' },
-    Earth: { ink: '#567a70' },
+    Fire: { ink: 'var(--color-ink-elem-fire)' },
+    Water: { ink: 'var(--color-ink-elem-water)' },
+    Air: { ink: 'var(--color-ink-elem-air)' },
+    Earth: { ink: 'var(--color-ink-elem-earth)' },
 };
 
-const FALLBACK: Theme = { ink: '#746a8a' };
+const FALLBACK: Theme = { ink: 'var(--color-ink-elem-fallback)' };
 
 /*
- * 纸色：冷白，带一丝极淡的紫，和页面背景（#f2f4fa，冷蓝紫）同一条色路。
+ * 纸色：冷白，带一丝极淡的紫，和页面背景（canvas，冷蓝紫）同一条色路。
  *
  * 之前用的是暖白 #fffdf9，理由是"像印刷纸"。但背景是冷调淡紫，
  * 暖白摆上去会整体发黄、显脏，像旧纸贴在玻璃上 —— 色调统一比"纸感"重要。
  * 明度仍要比背景高一级，牌才会从背景上浮起来。
+ *
+ * 值现在住在 index.css 的 @theme（--color-paper / --color-paper-back）。
+ * 这里保留常量是为了让调用点读起来仍然像"纸色"而不是一长串 var()；
+ * 真正的调色板只有一处，改纸色不必翻组件。
  */
-const PAPER = '#fdfcff';
-const PAPER_BACK = '#f5f4fb';
+const PAPER = 'var(--color-paper)';
+const PAPER_BACK = 'var(--color-paper-back)';
 
 /**
  * 纸纹。用 3px 的极细网点，替代外链纹理图：
@@ -153,7 +157,7 @@ export const CardFront: React.FC<CardFrontProps> = ({ card, isReversed }) => {
                             style={{ background: theme.ink, opacity: 0.9 }}
                         />
                         <span
-                            className="font-serif text-[9.5px] leading-none tabular-nums font-medium"
+                            className="font-serif text-card leading-none tabular-nums font-medium"
                             style={{ color: theme.ink, letterSpacing: '0.12em', marginRight: '-0.12em' }}
                         >
                             {topMark}
@@ -168,14 +172,14 @@ export const CardFront: React.FC<CardFrontProps> = ({ card, isReversed }) => {
                     {/* 底部牌名：一行衬线 + 一行极小的花色 */}
                     <div className="text-center leading-none w-full">
                         <div
-                            className="font-serif text-[10.5px] tracking-[0.04em] truncate font-medium"
-                            style={{ color: '#1e1d2c' }}
+                            className="font-serif text-mini tracking-[0.04em] truncate font-medium"
+                            style={{ color: 'var(--color-ink-strong)' }}
                         >
                             {label}
                         </div>
                         <div
-                            className="text-[5.5px] uppercase tracking-[0.16em] mt-[3px] truncate"
-                            style={{ color: '#9493a6' }}
+                            className="text-nano uppercase tracking-[0.16em] mt-[3px] truncate"
+                            style={{ color: 'var(--color-ink-muted)' }}
                         >
                             {subLabel}
                         </div>

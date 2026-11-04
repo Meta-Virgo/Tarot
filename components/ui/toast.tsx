@@ -72,9 +72,9 @@ const ToastCard: React.FC<ToastCardProps> = ({
 
         <div className="flex items-start gap-2">
             <div className="flex-1 min-w-0">
-                <p className="text-[11.5px] leading-relaxed text-ink">{message}</p>
+                <p className="text-sm-plus leading-relaxed text-ink">{message}</p>
                 {description && (
-                    <p className="mt-1 text-[10px] leading-relaxed text-ink-faint">
+                    <p className="mt-1 text-tiny leading-relaxed text-ink-faint">
                         {description}
                     </p>
                 )}
@@ -85,7 +85,7 @@ const ToastCard: React.FC<ToastCardProps> = ({
                             sonnerToast.dismiss(id);
                         }}
                         className={cn(
-                            'mt-2 text-[10px] font-bold tracking-[0.18em] uppercase',
+                            'mt-2 text-tiny font-bold tracking-[0.18em] uppercase',
                             'text-accent transition-colors hover:text-ink',
                             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 rounded'
                         )}

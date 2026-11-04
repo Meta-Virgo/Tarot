@@ -390,7 +390,7 @@ export const CardStage: React.FC<CardStageProps> = ({
                             }}
                         >
                             <div className="w-full h-full rounded-xl border border-dashed border-indigo-400/45 bg-indigo-50/30 flex flex-col items-center justify-center gap-1.5">
-                                <span className="text-[10px] tracking-[0.18em] text-indigo-500/70 font-serif">
+                                <span className="text-tiny tracking-[0.18em] text-indigo-500/70 font-serif">
                                     {spread.positions[i]?.name}
                                 </span>
                             </div>

@@ -30,7 +30,7 @@ const TooltipContent = React.forwardRef<
             sideOffset={sideOffset}
             className={cn(
                 'z-[70] max-w-[240px] rounded-lg px-2.5 py-1.5',
-                'bg-ink/92 text-white text-[10.5px] leading-relaxed tracking-wide',
+                'bg-ink/92 text-white text-mini leading-relaxed tracking-wide',
                 'shadow-[0_10px_30px_-12px_rgba(15,23,42,0.55)] backdrop-blur-sm',
                 // 从触发元素方向轻微淡入，和全局那条引入曲线同源
                 'data-[state=delayed-open]:animate-[fadeIn_var(--duration-fast)_var(--ease-reveal)_forwards]',
