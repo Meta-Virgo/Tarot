@@ -1,12 +1,12 @@
 import React, { useMemo } from 'react';
 import { motion } from 'motion/react';
+import { cn } from '@/lib/utils';
 import { CardInstance, Spread } from '../../types';
 import {
     CARD_H,
     CARD_W,
     Pose,
     Vp,
-    fanHoverPose,
     fanPose,
     placedPose,
     rand,
@@ -37,9 +37,7 @@ interface CardStageProps {
     reserved: string[];
     /** pick / reading 阶段已经抽中的牌 */
     chosen: CardInstance[];
-    hoverId: string | null;
     onPick: (card: CardInstance) => void;
-    onHover: (uuid: string | null) => void;
     /** 从卡带飞入时的起始位置（视口坐标，按卡的 id 索引） */
     entryRects?: Record<string, EntryRect> | null;
     /** 整体水平位移（reading 阶段给右侧面板让位） */
@@ -69,6 +67,173 @@ interface Slot {
     dimmed: boolean;
 }
 
+interface StageCardItemProps {
+    card: CardInstance;
+    pose: Pose;
+    faceUp: boolean;
+    interactive: boolean;
+    index: number;
+    phase: Phase;
+    spring: Record<string, unknown>;
+    shiftX: number;
+    shiftY: number;
+    entry?: EntryRect;
+    vp: Vp;
+    onPick: (card: CardInstance) => void;
+}
+
+/**
+ * 舞台上单张牌
+ * ------------------------------------------------------------
+ * 悬停抬起完全由 CSS 负责（.stage-hover-lift），不经过 React 状态。
+ *
+ * 这是 A 阶段审计时量出来的问题：原来 hoverId 存在 App 里，一路传给
+ * CardStage，而它是 slots 那个 useMemo 的依赖 —— 鼠标每划过一张牌，
+ * 78 张牌的 pose 全部重算、78 个 motion.div 一起 re-render。
+ * 抬起本质是单卡行为，却让整盘布局跟着重算，还额外引发一次 App 级渲染。
+ *
+ * 现在鼠标进出只改一个 CSS transform，React 一次都不渲染。
+ *
+ * 仍然抽成 memo 组件：slots 在 pick 阶段之外的任何真实状态变化
+ * （抽牌、翻面、换阶段）都不该让没变的牌重建子树。
+ * 为了让 memo 真的生效，比较函数按 pose 的**字段**比而不是对象引用 ——
+ * 每次 render 都会新建 pose 对象，按引用比等于永远不等，memo 就白加了。
+ */
+const StageCardItem = React.memo(function StageCardItem({
+    card,
+    pose,
+    faceUp,
+    interactive,
+    index,
+    phase,
+    spring,
+    shiftX,
+    shiftY,
+    entry,
+    vp,
+    onPick,
+}: StageCardItemProps) {
+    return (
+        <motion.div
+            key={card.uuid}
+            data-stage-card={card.uuid}
+            className={cn(
+                'absolute left-1/2 top-1/2',
+                /*
+                 * 键盘聚焦要看得见。
+                 *
+                 * 悬停抬起现在由 CSS 的 :hover 负责，而键盘用户没有鼠标 ——
+                 * 原来 hoverId 同时承担了"悬停"和"聚焦"两种反馈，拆开之后
+                 * 必须给 focus-visible 单独一条，否则 Tab 选牌时屏幕上
+                 * 完全看不出焦点在哪张牌上。
+                 *
+                 * 用 ring 而不是 outline：牌本身带 3D 变换，outline 在
+                 * 某些浏览器里会跟着 transform 一起被裁掉。
+                 */
+                'rounded-[8px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas'
+            )}
+            /*
+             * 键盘可达性。
+             *
+             * 原来这里是纯 onClick 的 div：鼠标能点，键盘完全进不来 ——
+             * 选牌是整条流程的主交互，用不了 Tab/Enter 就等于这个应用
+             * 对键盘用户是坏的。
+             *
+             * interactive 为真时才挂 role/tabIndex：其他阶段的牌只是动画元素，
+             * 不该出现在 Tab 序列里，也不该被屏幕阅读器当成按钮念出来
+             * （那会是一百多个无效节点）。
+             */
+            role={interactive ? 'button' : undefined}
+            tabIndex={interactive ? 0 : undefined}
+            aria-label={
+                interactive ? (faceUp ? `Read ${card.name}` : 'Draw this card') : undefined
+            }
+            aria-hidden={interactive ? undefined : true}
+            style={{
+                width: CARD_W,
+                height: CARD_H,
+                marginLeft: -CARD_W / 2,
+                marginTop: -CARD_H / 2,
+                pointerEvents: interactive ? 'auto' : 'none',
+                cursor: interactive ? 'pointer' : 'default',
+            }}
+            initial={
+                entry
+                    ? {
+                          x: entry.x + entry.w / 2 - vp.w / 2,
+                          y: entry.y + entry.h / 2 - vp.h / 2,
+                          rotate: entry.rotate ?? 0,
+                          scale: entry.w / CARD_W,
+                          opacity: 1,
+                      }
+                    : false
+            }
+            /*
+             * 位置/旋转/不透明度交给外层。
+             *
+             * 缩放刻意不在这里：悬停要同时做到"抬起 + 放大"，而两者必须在
+             * 同一个 transform 里按「先平移、后缩放」的次序相加，拆到两层
+             * 会因为外层缩放把位移一起放大，抬起距离就不对了。所以缩放下移
+             * 到内层，和悬停位移合成一个 transform（见下面 style 里的注释）。
+             */
+            animate={{
+                x: pose.x + shiftX,
+                y: pose.y + shiftY,
+                rotate: pose.rotate,
+                opacity: pose.opacity,
+                zIndex: pose.z,
+            }}
+            transition={{
+                ...spring,
+                delay: phase === 'pick' ? Math.min(index, 20) * 0.006 : 0,
+            }}
+            onClick={() => interactive && onPick(card)}
+            onKeyDown={(e) => {
+                if (!interactive) return;
+                // 只认 Enter/Space，否则方向键、Tab 会被 preventDefault 掉
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
+                onPick(card);
+            }}
+        >
+            <motion.div
+                className="w-full h-full"
+                animate={{ scale: pose.scale }}
+                transition={spring}
+                style={{ willChange: 'transform' }}
+            >
+                {/* 抬起层：只认 hover，静止时是 none，不干扰缩放 */}
+                <div className="stage-hover-lift">
+                    <StageCard card={card} faceUp={faceUp} />
+                </div>
+            </motion.div>
+        </motion.div>
+    );
+}, areStageCardPropsEqual);
+
+/** pose 按字段比；函数在父组件里是 useCallback 稳定的，所以按引用比即可 */
+function areStageCardPropsEqual(a: StageCardItemProps, b: StageCardItemProps): boolean {
+    return (
+        a.card === b.card &&
+        a.faceUp === b.faceUp &&
+        a.interactive === b.interactive &&
+        a.index === b.index &&
+        a.phase === b.phase &&
+        a.shiftX === b.shiftX &&
+        a.shiftY === b.shiftY &&
+        a.entry === b.entry &&
+        a.vp === b.vp &&
+        a.spring === b.spring &&
+        a.onPick === b.onPick &&
+        a.pose.x === b.pose.x &&
+        a.pose.y === b.pose.y &&
+        a.pose.rotate === b.pose.rotate &&
+        a.pose.scale === b.pose.scale &&
+        a.pose.z === b.pose.z &&
+        a.pose.opacity === b.pose.opacity
+    );
+}
+
 export const CardStage: React.FC<CardStageProps> = ({
     deck,
     phase,
@@ -76,9 +241,7 @@ export const CardStage: React.FC<CardStageProps> = ({
     vp,
     reserved,
     chosen,
-    hoverId,
     onPick,
-    onHover,
     entryRects,
     shiftX = 0,
     shiftY = 0,
@@ -155,13 +318,17 @@ export const CardStage: React.FC<CardStageProps> = ({
 
             /* --- pick：整副牌展开成扇面 --- */
             if (phase === 'pick') {
-                const isHover = hoverId === uuid;
-                // 用牌在整副牌里的固定序号，避免抽走一张后整个扇面重新编号跳动
-                const pose = isHover
-                    ? fanHoverPose(index, deck.length, vp)
-                    : fanPose(index, deck.length, vp);
+                /*
+                 * 这里只算静止姿态。
+                 *
+                 * 悬停抬起不走这里，也不是 React 状态 —— 它由 CSS 类
+                 * .stage-hover-lift 直接改 transform（见 index.css）。
+                 * 原来把 hoverId 当参数算 fanHoverPose 的代价是：hoverId 是
+                 * App 级 state，鼠标每划过一张牌都会重算全部 pose、重渲染
+                 * 全部 78 张牌，还会连带一次 App 渲染。
+                 */
                 map.set(uuid, {
-                    pose,
+                    pose: fanPose(index, deck.length, vp),
                     faceUp: false,
                     interactive: true,
                     dimmed: false,
@@ -190,7 +357,8 @@ export const CardStage: React.FC<CardStageProps> = ({
         });
 
         return map;
-    }, [deck, phase, spread.layout, vp, reserved, chosen, hoverId]);
+        // 悬停已不在依赖里：鼠标进出不触发任何布局重算
+    }, [deck, phase, spread.layout, vp, reserved, chosen]);
 
     const spring = springFor(phase);
 
@@ -227,78 +395,22 @@ export const CardStage: React.FC<CardStageProps> = ({
                 const slot = slots.get(card.uuid);
                 if (!slot) return null;
 
-                const entry = entryRects?.[String(card.id)];
-
                 return (
-                    <motion.div
+                    <StageCardItem
                         key={card.uuid}
-                        data-stage-card={card.uuid}
-                        className="absolute left-1/2 top-1/2"
-                        /*
-                         * 键盘可达性。
-                         *
-                         * 原来这里是纯 onClick 的 div：鼠标能点，键盘完全进不来 ——
-                         * 牌阵阶段选牌是整条流程的主交互，用不了 Tab/Enter
-                         * 就等于这个应用对键盘用户是坏的。
-                         *
-                         * interactive 为真时才挂 role/tabIndex：牌阵以外的阶段
-                         * 这些牌只是动画元素，不该出现在 Tab 序列里，也不该被
-                         * 屏幕阅读器当成按钮念出来（那会是一百多个无效节点）。
-                         */
-                        role={slot.interactive ? 'button' : undefined}
-                        tabIndex={slot.interactive ? 0 : undefined}
-                        aria-label={
-                            slot.interactive
-                                ? slot.faceUp
-                                    ? `Read ${card.name}`
-                                    : 'Draw this card'
-                                : undefined
-                        }
-                        aria-hidden={slot.interactive ? undefined : true}
-                        style={{
-                            width: CARD_W,
-                            height: CARD_H,
-                            marginLeft: -CARD_W / 2,
-                            marginTop: -CARD_H / 2,
-                            pointerEvents: slot.interactive ? 'auto' : 'none',
-                            cursor: slot.interactive ? 'pointer' : 'default',
-                        }}
-                        initial={
-                            entry
-                                ? {
-                                      x: entry.x + entry.w / 2 - vp.w / 2,
-                                      y: entry.y + entry.h / 2 - vp.h / 2,
-                                      rotate: entry.rotate ?? 0,
-                                      scale: entry.w / CARD_W,
-                                      opacity: 1,
-                                  }
-                                : false
-                        }
-                        animate={{
-                            x: slot.pose.x + shiftX,
-                            y: slot.pose.y + shiftY,
-                            rotate: slot.pose.rotate,
-                            scale: slot.pose.scale,
-                            opacity: slot.pose.opacity,
-                            zIndex: slot.pose.z,
-                        }}
-                        transition={{
-                            ...spring,
-                            delay: phase === 'pick' ? Math.min(index, 20) * 0.006 : 0,
-                        }}
-                        onClick={() => slot.interactive && onPick(card)}
-                        onMouseEnter={() => slot.interactive && onHover(card.uuid)}
-                        onMouseLeave={() => slot.interactive && onHover(null)}
-                        onKeyDown={(e) => {
-                            if (!slot.interactive) return;
-                            // 只认 Enter/Space，否则方向键、Tab 会被 preventDefault 掉
-                            if (e.key !== 'Enter' && e.key !== ' ') return;
-                            e.preventDefault();
-                            onPick(card);
-                        }}
-                    >
-                        <StageCard card={card} faceUp={slot.faceUp} />
-                    </motion.div>
+                        card={card}
+                        pose={slot.pose}
+                        faceUp={slot.faceUp}
+                        interactive={slot.interactive}
+                        index={index}
+                        phase={phase}
+                        spring={spring}
+                        shiftX={shiftX}
+                        shiftY={shiftY}
+                        entry={entryRects?.[String(card.id)]}
+                        vp={vp}
+                        onPick={onPick}
+                    />
                 );
             })}
         </div>

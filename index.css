@@ -148,6 +148,42 @@
     }
 }
 
+/* ---------------- 舞台牌的悬停抬起 ---------------- */
+
+/*
+ * 只动 transform，不碰布局。
+ *
+ * 抬起同时要"上移 30px + 放大 1.16"，两者必须在同一个 transform 里
+ * 按「先平移、后缩放」合成 —— 拆到两层的话，外层那个 scale 会把
+ * 位移一起放大，抬起距离就不是 30px 了（在 0.56 的缩放下会变成 16.8px）。
+ *
+ * 用 transition 而不是 motion 的 spring：这个值只在鼠标进出时改一次，
+ * 没必要为它引入一次 React 渲染。手感和原来那条 spring 接近，
+ * 但走的是合成层，鼠标划过多张牌时不会触发任何 re-render。
+ */
+.stage-hover-lift {
+    width: 100%;
+    height: 100%;
+    transform: none;
+    transition: transform 0.22s cubic-bezier(0.34, 1.36, 0.5, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    [role='button']:hover > * > .stage-hover-lift {
+        /* 内层已经缩放到 pose.scale，这里再乘 1.16 就是原 fanHoverPose 的净效果 */
+        transform: translateY(-30px) scale(1.16);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .stage-hover-lift {
+        transition: none;
+    }
+    [role='button']:hover > * > .stage-hover-lift {
+        transform: none;
+    }
+}
+
 /*
  * 整墙翻面 —— 切大/小阿卡纳时，牌绕竖轴转过去换一张脸。
  *

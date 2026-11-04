@@ -75,7 +75,14 @@ export default function TarotApp() {
     const [deck, setDeck] = useState<CardInstance[]>([]);
     const [reserved, setReserved] = useState<string[]>([]);
     const [chosen, setChosen] = useState<CardInstance[]>([]);
-    const [hoverId, setHoverId] = useState<string | null>(null);
+    /*
+     * 这里原来有一个 hoverId state。
+     *
+     * 它的唯一用途是让悬停的那张牌抬起，但代价是：鼠标每划过一张牌都要
+     * 更新 App 级 state、连带重算舞台上全部 78 张牌的 pose 并整盘重渲染。
+     * 抬起现在由 CSS（.stage-hover-lift 改 transform）完成，React 一次都不参与，
+     * 这个 state 连同它的两条清理逻辑一起删掉。
+     */
     const [entryRects, setEntryRects] = useState<Record<string, EntryRect> | null>(null);
     const [revealedCards, setRevealedCards] = useState<boolean[]>([]);
     const [currentReading, setCurrentReading] = useState<number | null>(null);
@@ -202,7 +209,6 @@ export default function TarotApp() {
         setChosen([]);
         setRevealedCards(new Array(spread.cardCount).fill(false));
         setCurrentReading(null);
-        setHoverId(null);
         setPhase('pick');
     };
 
@@ -226,8 +232,14 @@ export default function TarotApp() {
 
         const next = [...chosen, card];
         setChosen(next);
-        // 抽走后原来的悬停卡片已经换人，清掉高亮避免留下抬起的一张
-        setHoverId(null);
+        /*
+         * 原来这里要清一次 hoverId："抽走后原来的悬停卡片已经换人，
+         * 清掉高亮避免留下抬起的一张"。
+         *
+         * 现在不需要了，而且行为更正确：抬起是 CSS 的 :hover 状态，
+         * 鼠标还停在原处、牌飞走了，那张牌的 :hover 自然失效；
+         * 新落位的那张由鼠标位置决定，不存在"残留一张抬着"的可能。
+         */
         if (next.length === spread.cardCount) {
             if (timerRef.current) window.clearTimeout(timerRef.current);
             timerRef.current = window.setTimeout(() => setPhase('reading'), 900);
@@ -245,7 +257,6 @@ export default function TarotApp() {
         setAiReading('');
         setAiError(null);
         setShowAiModal(false);
-        setHoverId(null);
         setEntryRects(null);
     };
 
@@ -412,9 +423,7 @@ export default function TarotApp() {
                     vp={vp}
                     reserved={reserved}
                     chosen={chosen}
-                    hoverId={hoverId}
                     onPick={handleStageClick}
-                    onHover={setHoverId}
                     entryRects={entryRects}
                     shiftX={stageShiftX}
                     shiftY={stageShiftY}

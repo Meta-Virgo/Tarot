@@ -377,16 +377,18 @@ export const fanPose = (index: number, total: number, vp: Vp): Pose => {
     });
 };
 
-/** 扇面中某张牌被悬停时抬起 */
-export const fanHoverPose = (index: number, total: number, vp: Vp): Pose => {
-    const p = fanPose(index, total, vp);
-    return base({
-        ...p,
-        y: p.y - (vp.mobile ? 20 : 30),
-        scale: p.scale * 1.16,
-        z: 999,
-    });
-};
+/*
+ * 这里原来有 fanHoverPose（悬停时把某张牌抬起 30px、放大 1.16 倍）。
+ *
+ * 它已经不在了：悬停抬起现在由 CSS 完成（index.css 的 .stage-hover-lift），
+ * 因为走 React 状态意味着鼠标每划过一张牌都要重算全部 pose 并整盘重渲染。
+ * 抬起效果本身没有变 —— CSS 那条是 translateY(-30px) scale(1.16)，
+ * 和原来 pose 的净效果一致（内层缩放 0.56 × 1.16 = 0.6496）。
+ *
+ * 如果以后需要让"抬起幅度"跟着布局参数走（比如手机端 20px、桌面 30px），
+ * 就把这个函数恢复出来，用它算出一个 CSS 变量传给 .stage-hover-lift，
+ * 而不是把它接回 render 路径。
+ */
 
 /* ------------------------------------------------------------------ */
 /* 其它                                                                */
