@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { motion } from 'motion/react';
 import { cn } from '@/lib/utils';
 import { STAGE_SPRING, type StageSpring } from '@/lib/motion';
+import { useTilt } from '@/lib/tilt';
 import { CardInstance, Spread } from '../../types';
 import {
     CARD_H,
@@ -79,6 +80,8 @@ interface StageCardItemProps {
     pose: Pose;
     faceUp: boolean;
     interactive: boolean;
+    /** 是否响应指针倾斜（只有解读阶段翻开的那几张值得） */
+    tiltable?: boolean;
     index: number;
     phase: Phase;
     spring: StageSpring;
@@ -88,6 +91,28 @@ interface StageCardItemProps {
     vp: Vp;
     onPick: (card: CardInstance) => void;
 }
+
+/**
+ * 倾斜层
+ *
+ * 位置/旋转在外层（motion 接管 transform），倾斜在内层，缩放再内层，
+ * 悬停抬起最内层。四层各管一个 transform 属性 —— 不能合并成一层，
+ * 因为 transform 是单值属性，后写的会整个覆盖前面（连一个 rotate 都不剩）。
+ *
+ * 用 offsetWidth 判断是否启用：tilt 只在解读阶段那三张上开，
+ * 它们尺寸正常；其余阶段为 false，hook 直接不挂监听。
+ */
+const TiltLayer: React.FC<{ enabled: boolean; children: React.ReactNode }> = ({
+    enabled,
+    children,
+}) => {
+    const { ref, style } = useTilt({ max: 5, enabled });
+    return (
+        <div ref={ref} style={style} className="w-full h-full">
+            {children}
+        </div>
+    );
+};
 
 /**
  * 舞台上单张牌
@@ -111,6 +136,7 @@ const StageCardItem = React.memo(function StageCardItem({
     pose,
     faceUp,
     interactive,
+    tiltable,
     index,
     phase,
     spring,
@@ -203,17 +229,26 @@ const StageCardItem = React.memo(function StageCardItem({
                 onPick(card);
             }}
         >
-            <motion.div
-                className="w-full h-full"
-                animate={{ scale: pose.scale }}
-                transition={spring}
-                style={{ willChange: 'transform' }}
-            >
-                {/* 抬起层：只认 hover，静止时是 none，不干扰缩放 */}
-                <div className="stage-hover-lift">
-                    <StageCard card={card} faceUp={faceUp} />
-                </div>
-            </motion.div>
+            {/*
+             * 倾斜层夹在"位置/旋转"和"缩放"之间。
+             *
+             * 不能挂在最外层：motion 通过 animate 的 rotate 写 transform，
+             * 会覆盖掉倾斜层设的 transform（两者是同一个 CSS 属性），
+             * 那个 rotate 会整个消失。所以必须分层。
+             */}
+            <TiltLayer enabled={Boolean(tiltable)}>
+                <motion.div
+                    className="w-full h-full"
+                    animate={{ scale: pose.scale }}
+                    transition={spring}
+                    style={{ willChange: 'transform' }}
+                >
+                    {/* 抬起层：只认 hover，静止时是 none，不干扰缩放 */}
+                    <div className="stage-hover-lift">
+                        <StageCard card={card} faceUp={faceUp} />
+                    </div>
+                </motion.div>
+            </TiltLayer>
         </motion.div>
     );
 }, areStageCardPropsEqual);
@@ -224,6 +259,7 @@ function areStageCardPropsEqual(a: StageCardItemProps, b: StageCardItemProps): b
         a.card === b.card &&
         a.faceUp === b.faceUp &&
         a.interactive === b.interactive &&
+        a.tiltable === b.tiltable &&
         a.index === b.index &&
         a.phase === b.phase &&
         a.shiftX === b.shiftX &&
@@ -409,6 +445,15 @@ export const CardStage: React.FC<CardStageProps> = ({
                         pose={slot.pose}
                         faceUp={slot.faceUp}
                         interactive={slot.interactive}
+                        /*
+                         * 只有解读阶段翻开的那几张响应倾斜。
+                         *
+                         * 选牌阶段的牌互相叠压（每张只露 16px），倾斜只会
+                         * 变成视觉噪音；牌阵阶段牌是背面且静态，倾斜读不出
+                         * 意义。解读阶段那三张在画面中央、彼此不重叠，
+                         * 是唯一"倾斜能看出是响应你"的位置。
+                         */
+                        tiltable={phase === 'reading' && !slot.dimmed && chosen.some((c) => c.uuid === card.uuid)}
                         index={index}
                         phase={phase}
                         spring={spring}

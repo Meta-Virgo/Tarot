@@ -97,6 +97,13 @@
     --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
     /* 悬停抬起：带一点回弹过冲，和原来的 spring 手感接近 */
     --ease-hover: cubic-bezier(0.34, 1.36, 0.5, 1);
+    /*
+     * 回正/回弹：离开时元素要"鬆"地回到原位。
+     *
+     * 和 --ease-hover 的区别是这条不带过冲 —— 进入时过冲显得活，
+     * 松手回位时过冲会像没停稳。所以倾斜用 hover，回正用这条。
+     */
+    --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
 
     --duration-instant: 120ms;
     --duration-fast: 180ms;
