@@ -1,5 +1,3 @@
-import * as React from 'react';
-
 /**
  * 视图过渡（View Transitions API）
  * ------------------------------------------------------------

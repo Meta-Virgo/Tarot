@@ -50,106 +50,6 @@ const base = (over: Partial<Pose> = {}): Pose => ({
 });
 
 /* ------------------------------------------------------------------ */
-/* 阶段一：斜向滚动卡带                                                */
-/* ------------------------------------------------------------------ */
-
-/**
- * 卡带排布：多行「砖墙」（桌面三行、手机五行）
- *
- * 一行放不下整副牌，也不该让牌互相压住，所以摊成几行；
- * 牌与牌之间留出实打实的空隙（gapX / gapY），任何方向都不重叠。
- * 隔行错开半格，形成砌砖那种有规律的错位，而不是一层层对齐。
- */
-export interface RiverMetrics {
-    rows: number;
-    cols: number;
-    /** 缩放 */
-    scale: number;
-    /** 列步进 = 牌宽 + 横向空隙 */
-    step: number;
-    /** 行步进 = 牌高 + 纵向空隙 */
-    pitch: number;
-    gapX: number;
-    gapY: number;
-}
-
-/** 卡带整体的倾斜角（度） */
-export const RIVER_TILT = -10;
-
-export const riverMetrics = (vp: Vp, deckLen = 22): RiverMetrics => {
-    const rows = vp.mobile ? 5 : 3;
-    const scale = vp.mobile ? 0.62 : 1;
-    const gapX = vp.mobile ? 16 : 38;
-    const gapY = vp.mobile ? 18 : 30;
-
-    const cardW = CARD_W * scale;
-    const deckCols = Math.max(1, Math.ceil(deckLen / rows));
-
-    /*
-     * 卡带要「无缝」滚，一条带子的宽度（周期）必须够长，
-     * 否则滚到一半，右边界就会退进屏幕里，露出一块空白再弹回去。
-     *
-     * 带子整体转了 θ 角，它的两端并不是整齐地停在屏幕边：
-     * 同一端最上、最下的牌会各往外/往里偏 |sinθ| × 带子半高，
-     * 所以端点要退到「屏宽一半 + 这段偏移」再除以 cosθ 的位置之外。
-     *
-     * 撑长度优先「拉开列距」，因为多铺列会让牌序提前重来；
-     * 但列距也不能无限拉——宽屏上 22 张摊三行只有 8 列，
-     * 按屏宽算下来空隙会大到半张牌，整面墙就散了。
-     * 所以空隙超过 3/4 张牌宽时就退回「补一列」。
-     */
-    const pitch = CARD_H * scale + gapY;
-    const rad = (Math.abs(RIVER_TILT) * Math.PI) / 180;
-    const bandHalf = (CARD_H * scale) / 2 + ((rows - 1) * pitch) / 2;
-    const needHalf = (vp.w / 2 + Math.sin(rad) * bandHalf) / Math.cos(rad) + 24;
-
-    const minPeriod = needHalf * 2;
-    const maxStep = cardW * 1.75;
-    const cols = Math.max(deckCols, Math.ceil(minPeriod / maxStep));
-    const step = Math.max(cardW + gapX, minPeriod / cols);
-
-    return {
-        rows,
-        scale,
-        gapX: step - cardW,
-        gapY,
-        step,
-        pitch,
-        cols,
-    };
-};
-
-/** 一条带子铺几列：整副牌摊开，除不尽的那几格接着牌序补满，砖墙的格子才是齐的 */
-export const riverCols = (deckLen: number, vp: Vp): number => riverMetrics(vp, deckLen).cols;
-
-/**
- * 卡带上"哪张牌正面朝上"的节奏。
- *
- * 周期取 13，与行数（桌面 3、手机 5）都互质，所以正反不会按行排队，
- * 也不会出现"一行全正面、一行全背面"的呆板感。7 正 6 反。
- */
-const RIVER_FACE_CYCLE = '1110110111011'.split('').map((c) => c === '1');
-
-export const riverFaceUp = (index: number): boolean =>
-    RIVER_FACE_CYCLE[index % RIVER_FACE_CYCLE.length];
-
-/** 第 index 个位置在砖墙里的坐标（列优先：同一列从上到下依次排） */
-export const riverPose = (index: number, deckLen: number, vp: Vp): Pose => {
-    const { rows, step, pitch, scale } = riverMetrics(vp, deckLen);
-    const row = index % rows;
-    const col = Math.floor(index / rows);
-    // 隔行错半格：砖缝才对得上，也不会看成一条条竖线
-    const brick = row % 2 === 1 ? step / 2 : 0;
-
-    return base({
-        x: col * step + brick,
-        y: (row - (rows - 1) / 2) * pitch,
-        rotate: 0,
-        scale,
-    });
-};
-
-/* ------------------------------------------------------------------ */
 /* 阶段一：留白牌墙                                                    */
 /* ------------------------------------------------------------------ */
 
@@ -213,7 +113,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 /** 牌高 / 牌宽 —— 牌面的画法是固定的 120×188 */
 const CARD_RATIO = CARD_H / CARD_W;
 
-export const wallMetrics = (vp: Vp, deckLen = 78): WallMetrics => {
+export const wallMetrics = (vp: Vp): WallMetrics => {
     /*
      * 墙的尺寸不是「视口 × 1.06」。
      *

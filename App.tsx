@@ -20,7 +20,6 @@ import {
 } from '@/components/ui/dialog';
 import { BottomSheet, BottomSheetContent } from '@/components/ui/bottom-sheet';
 import { withViewTransition } from '@/lib/view-transition';
-import { cn } from '@/lib/utils';
 
 /**
  * 把解读文本拆成句子，用于逐句渐显。
@@ -86,7 +85,6 @@ export default function TarotApp() {
      * 这个 state 连同它的两条清理逻辑一起删掉。
      */
     const [entryRects, setEntryRects] = useState<Record<string, EntryRect> | null>(null);
-    const [revealedCards, setRevealedCards] = useState<boolean[]>([]);
     const [currentReading, setCurrentReading] = useState<number | null>(null);
 
     /* ---------------- 输入与解读 ---------------- */
@@ -221,7 +219,6 @@ export default function TarotApp() {
         setReserved(shuffled.slice(0, spread.cardCount).map((c) => c.uuid));
         setEntryRects(rects);
         setChosen([]);
-        setRevealedCards([]);
         setCurrentReading(null);
         setAiReading('');
         setAiError(null);
@@ -243,7 +240,6 @@ export default function TarotApp() {
     /** 确认牌阵 → 整副牌展开 */
     const startPicking = () => {
         setChosen([]);
-        setRevealedCards(new Array(spread.cardCount).fill(false));
         setCurrentReading(null);
         setPhase('pick');
     };
@@ -252,12 +248,6 @@ export default function TarotApp() {
         if (phase === 'reading') {
             const idx = chosen.findIndex((c) => c.uuid === card.uuid);
             if (idx < 0) return;
-            setRevealedCards((prev) => {
-                if (prev[idx]) return prev;
-                const next = [...prev];
-                next[idx] = true;
-                return next;
-            });
             setCurrentReading(idx);
             return;
         }
@@ -299,7 +289,6 @@ export default function TarotApp() {
         setDeck([]);
         setReserved([]);
         setChosen([]);
-        setRevealedCards([]);
         setCurrentReading(null);
         setAiReading('');
         setAiError(null);

@@ -64,7 +64,7 @@ const columnMotion = (c: number): number => 1 + (((c * 7) % 5) - 2) * 0.015;
  * 再追着指针跑，注意力会被抢走 —— 一块会呼吸的布，不是一块会被推的板。
  */
 export const DriftWall: React.FC<DriftWallProps> = ({ deck, vp, flipKey }) => {
-    const m = useMemo(() => wallMetrics(vp, deck.length), [vp, deck.length]);
+    const m = useMemo(() => wallMetrics(vp), [vp]);
 
     /* ---------------- 切换牌组：整面墙翻一次面 ---------------- */
 
