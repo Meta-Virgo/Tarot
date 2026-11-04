@@ -14,10 +14,12 @@ import { Vp } from './components/stage/layouts';
 import { AutoHeightTextarea } from '@/components/ui/auto-height-textarea';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Toaster, notify } from '@/components/ui/toast';
+import { TextReveal, TextShimmer } from '@/components/ui/text-effect';
 import {
     Dialog, DialogContent, DialogDescription, DialogTitle,
 } from '@/components/ui/dialog';
 import { BottomSheet, BottomSheetContent } from '@/components/ui/bottom-sheet';
+import { withViewTransition } from '@/lib/view-transition';
 import { cn } from '@/lib/utils';
 
 /**
@@ -242,7 +244,18 @@ export default function TarotApp() {
          */
         if (next.length === spread.cardCount) {
             if (timerRef.current) window.clearTimeout(timerRef.current);
-            timerRef.current = window.setTimeout(() => setPhase('reading'), 900);
+            /*
+             * 只有这一步走视图过渡。
+             *
+             * 这里恰好是 UI 真正缺动画的一刻：牌飞到位之后，解读面板
+             * 是硬 popping 进来的（桌面端尤其明显）。前一阶段那种
+             * "整面牌墙飞过去"的切换不加 —— 牌本身有 spring 补间，
+             * 再叠一层会是动画套动画。理由写在 lib/view-transition.ts。
+             */
+            timerRef.current = window.setTimeout(
+                () => withViewTransition(() => setPhase('reading')),
+                900
+            );
         }
     };
 
@@ -570,7 +583,17 @@ export default function TarotApp() {
             {/* ================= 洗牌提示 ================= */}
             {phase === 'shuffle' && (
                 <div className="fixed inset-x-0 bottom-24 z-30 text-center pointer-events-none">
-                    <p className="text-[10px] tracking-[0.45em] text-slate-400 uppercase animate-pulse">Shuffling</p>
+                    {/*
+                     * animate-pulse 换成流光（B2）。
+                     *
+                     * pulse 只是在明暗之间呼吸，传达的是"这里有个东西"；
+                     * 流光有方向、有周期，传达的是"正在往前走"。
+                     * 等待的感知时长因此更短 —— 这是两者唯一的实质区别，
+                     * 所以只用在"正在等待"的地方，不当装饰。
+                     */}
+                    <TextShimmer className="text-[10px] tracking-[0.45em] text-slate-400 uppercase">
+                        Shuffling
+                    </TextShimmer>
                 </div>
             )}
 
@@ -651,7 +674,13 @@ export default function TarotApp() {
              */}
             {phase === 'reading' && (() => {
                 const ReadingPanel = (
-                    <div className={`bg-white/95 backdrop-blur-xl border border-white shadow-[0_24px_70px_-30px_rgba(15,23,42,0.3)] flex flex-col ${vp.mobile ? 'max-h-[46vh] rounded-t-3xl rounded-b-none p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]' : 'h-[600px] rounded-3xl p-7'}`}>
+                    /*
+                     * vt-reading-panel 给它一个 view-transition-name，
+                     * 相位切到 reading 时浏览器就会拿新旧快照给它补一段入场。
+                     * 名字必须全局唯一，所以只挂在这一处（手机与桌面共用
+                     * 同一个元素，不会同时出现两份）。
+                     */
+                    <div className={`vt-reading-panel bg-white/95 backdrop-blur-xl border border-white shadow-[0_24px_70px_-30px_rgba(15,23,42,0.3)] flex flex-col ${vp.mobile ? 'max-h-[46vh] rounded-t-3xl rounded-b-none p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]' : 'h-[600px] rounded-3xl p-7'}`}>
                         {!showAiModal ? (
                             <div className="flex-1 flex flex-col min-h-0">
                                 <div className="text-center pb-4 border-b border-slate-100">
@@ -718,13 +747,24 @@ export default function TarotApp() {
                                     )}
                                     <div className={`absolute inset-0 overflow-y-auto custom-scrollbar pr-2 -mr-2 ${isAiLoading ? 'opacity-0' : 'opacity-100'}`}>
                                         <div className="space-y-2 pt-4" data-reading>
+                                            {/*
+                                             * 逐句渐显改成逐词揭示（B2）。
+                                             *
+                                             * 原来是一句一个 animationDelay: i * 0.12s ——
+                                             * 快慢是写死的，和用户实际读到哪无关：句子一多，
+                                             * 最后一句要干等好几秒才出现；用户滚回去看上一句，
+                                             * 它也不会重新入场。
+                                             *
+                                             * TextReveal 用 useInView 触发，滚到哪读到哪；
+                                             * 而且是"遮罩 + 位移"而不是从 opacity:0 开始，
+                                             * 文字始终在 DOM 里，屏幕阅读器和 Ctrl+F 都拿得到。
+                                             */}
                                             {readingSentences.map((sentence, i) => (
                                                 <p
                                                     key={i}
-                                                    className="text-xs md:text-sm text-slate-600 leading-7 font-serif font-light opacity-0 animate-fade-in-up"
-                                                    style={{ animationDelay: `${i * 0.12}s`, animationFillMode: 'forwards' }}
+                                                    className="text-xs md:text-sm text-slate-600 leading-7 font-serif font-light"
                                                 >
-                                                    {sentence}
+                                                    <TextReveal>{sentence}</TextReveal>
                                                 </p>
                                             ))}
                                             <div className="pt-6 flex justify-center"><Sparkles className="text-indigo-200" size={16} /></div>

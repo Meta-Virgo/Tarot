@@ -67,6 +67,13 @@
     --animate-fade-in-up: fadeInUp 0.6s var(--ease-reveal) forwards;
     --animate-breathing: breathing 5s ease-in-out infinite;
     --animate-wall-in: wallIn 0.8s var(--ease-reveal) both;
+    /*
+     * 流光的 keyframes 不在这里，见文件下方 textShimmer。
+     *
+     * 原因：Tailwind v4 只会输出"被工具类引用到"的 @theme keyframes。
+     * 而流光是由组件内联 style 按名字引用的（background-position 动画），
+     * 没有任何 animate-* 工具类指向它，放在这里会被直接摇掉 —— 实测确认过。
+     */
 
     @keyframes wallIn {
         from { opacity: 0; }
@@ -111,6 +118,24 @@
         from { opacity: 1; transform: translateY(0); }
         to { opacity: 0; transform: translateY(100%); }
     }
+}
+
+/* ---------------- 流光文字 ---------------- */
+
+/*
+ * 必须写在 @theme 外面。
+ *
+ * Tailwind v4 只会输出被工具类引用到的 @theme keyframes；流光是组件用内联
+ * style 按名字引用的（background-position 动画），没有任何 animate-* 工具类
+ * 指向它，写在 @theme 里会被摇掉 —— 这是实测确认过的，不是推测。
+ * cardFlip 同理，它也在外面。
+ *
+ * 曲线：从 130% 扫到 -30%（而不是 100% → 0%）。渐变宽 220%，只走到边缘的话，
+ * 最亮的那一段会停在字上不动，看着像卡住；多走 30% 才能把它完整送出画面。
+ */
+@keyframes textShimmer {
+    from { background-position: 130% 0; }
+    to { background-position: -30% 0; }
 }
 /* ---------------- 基础 ---------------- */
 
@@ -300,12 +325,69 @@
     transform: rotateY(180deg);
 }
 
+/* ---------------- 视图过渡：解读面板 ---------------- */
+
+/*
+ * 只给解读面板命名，不给牌命名。
+ *
+ * 牌在阶段之间本来就有 spring 补间，再让浏览器补一次就是两套动画叠加；
+ * 面板则是实打实地"硬 popping 进来"（桌面端尤其明显），才需要过渡。
+ *
+ * view-transition-name 全局唯一，且同一时刻只能有一个元素用它 ——
+ * 所以名字只在面板本体上，不能给会同时出现多份的元素。
+ */
+.vt-reading-panel {
+    view-transition-name: reading-panel;
+}
+
+/*
+ * 默认的视图过渡是整页交叉淡入（旧快照淡出、新快照淡入），
+ * 用在面板上会显得"整屏闪一下"。这里把根快照的动画关掉，
+ * 只让面板自己动 —— 于是看起来是面板滑入，背景保持不动。
+ */
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation: none;
+}
+
+/*
+ * 面板入场：从右下角滑入并淡入。
+ *
+ * 曲线用 --ease-sheet，与抽屉是同一档 —— 两个面板一上一下，
+ * 但手感必须是同一套。时长也取 --duration-sheet，与移动端抽屉对齐。
+ */
+::view-transition-new(reading-panel) {
+    animation: var(--duration-sheet) var(--ease-sheet) both vtPanelIn;
+}
+
+@keyframes vtPanelIn {
+    from {
+        opacity: 0;
+        transform: translateY(24px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* 关掉动效的人：不做任何视图过渡 */
+@media (prefers-reduced-motion: reduce) {
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+        animation: none !important;
+    }
+}
+
 /* 减少动效偏好：装饰性的循环动画直接停掉，翻牌等交互动效保留 */
 @media (prefers-reduced-motion: reduce) {
     [class*='animate-spin'],
     [class*='animate-breathing'],
     [class*='animate-float'],
-    [class*='animate-pulse'] {
+    [class*='animate-pulse'],
+    /* 流光同理：等待指示退化成静态文字，而不是继续扫动 */
+    [class*='text-shimmer'] {
         animation: none !important;
     }
 }
