@@ -97,6 +97,7 @@ export type ReadingErrorCode =
     | "BAD_REQUEST"
     | "TIMEOUT"
     | "NETWORK"
+    | "SERVER_ERROR"
     | "EMPTY_RESPONSE"
     | "HTTP_ERROR"
     | "UNKNOWN";
@@ -112,8 +113,13 @@ export class ReadingError extends Error {
     }
 }
 
-/** 调用对话接口，带超时与错误归类 */
-const chatCompletion = async (
+/**
+ * 单次请求：带超时与错误归类。
+ *
+ * 重试逻辑在外面（见 chatCompletion），这里只负责"打一次并如实报告结果"——
+ * 这样重试判断不必和超时定时器、响应解析纠缠在一起。
+ */
+const chatCompletionOnce = async (
     systemPrompt: string,
     userPrompt: string
 ): Promise<string> => {
@@ -169,6 +175,15 @@ const chatCompletion = async (
             case 400:
                 throw new ReadingError("BAD_REQUEST", detail);
             default:
+                /*
+                 * 5xx 归到可重试的一类。
+                 *
+                 * 服务端偶发故障、网关重启都属于这一档，也正是重试能救回来的场景；
+                 * 原来它们和"请求本身有问题"共用一个 HTTP_ERROR，重试判断没法区分。
+                 */
+                if (response.status >= 500) {
+                    throw new ReadingError("SERVER_ERROR", `HTTP ${response.status} ${detail}`);
+                }
                 throw new ReadingError("HTTP_ERROR", `HTTP ${response.status} ${detail}`);
         }
     }
@@ -179,6 +194,58 @@ const chatCompletion = async (
         throw new ReadingError("EMPTY_RESPONSE");
     }
     return String(content).trim();
+};
+
+/**
+ * 这次失败值不值得自动重试。
+ *
+ * 只认"再试一次可能就好了"的那几类：
+ *   NETWORK / TIMEOUT —— 网络抖动、握手慢，重试最该起作用
+ *   RATE_LIMIT        —— 明确的"过一会儿再来"
+ *   SERVER_ERROR      —— 5xx，服务端偶发
+ *
+ * 明确不重试的：
+ *   401 / 402 —— Key 无效、余额不足。重试一百次结果一样，只是浪费用户时间，
+ *                而且这类需要用户自己做点什么（换 Key / 充值），
+ *                界面上给的是对应的动作按钮而不是重试
+ *   400       —— 请求本身有问题，重试不会变好
+ *   EMPTY_RESPONSE —— 模型返回空，再试有微小概率成功，但更可能是提示词问题
+ */
+const isRetryable = (code: ReadingErrorCode): boolean =>
+    code === "NETWORK" ||
+    code === "TIMEOUT" ||
+    code === "RATE_LIMIT" ||
+    code === "SERVER_ERROR";
+
+/** 重试次数与退避：等 600ms、再等 1400ms，总时长仍在用户可接受的等待内 */
+const RETRY_DELAYS_MS = [600, 1400];
+
+/**
+ * 调用对话接口，瞬时故障自动重试。
+ *
+ * 为什么值得加：错误 toast 上的 "Try again" 原来只重发一次请求 ——
+ * 网络一抖，用户点两次都失败，而这类故障恰恰是重试最该救回来的。
+ * 自动重试把"点两次都不行"变成"等一下就好了"，同时保留手动重试作为兜底。
+ *
+ * 退避是必需的而不是礼貌：429 意味着"你太快了"，
+ * 立刻重发只会再吃一个 429。
+ */
+const chatCompletion = async (
+    systemPrompt: string,
+    userPrompt: string
+): Promise<string> => {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await chatCompletionOnce(systemPrompt, userPrompt);
+        } catch (error) {
+            const err = toReadingError(error);
+            const delay = RETRY_DELAYS_MS[attempt];
+
+            if (delay === undefined || !isRetryable(err.code)) throw err;
+
+            await new Promise((resolve) => setTimeout(resolve, delay));
+        }
+    }
 };
 
 const SYSTEM_PROMPT = `You are a tarot reader: warm, unhurried, quietly perceptive — someone speaking by candlelight, not performing on a stage.
@@ -251,6 +318,11 @@ export const READING_ERROR_HINT: Record<
     },
     NETWORK: {
         message: "Could not reach the DeepSeek service. Check your network or proxy.",
+        action: { label: "Try again", kind: "retry" },
+    },
+    SERVER_ERROR: {
+        // 自动重试已经试过两次，走到这里说明服务端确实不稳
+        message: "The other side is unsteady right now. Give it a moment.",
         action: { label: "Try again", kind: "retry" },
     },
     EMPTY_RESPONSE: {
