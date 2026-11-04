@@ -37,16 +37,16 @@ const BottomSheetContent = React.forwardRef<
         <RadixDialog.Overlay
             className={cn(
                 'fixed inset-0 z-50 bg-slate-900/8 backdrop-blur-[2px]',
-                'data-[state=open]:animate-[fadeIn_0.3s_cubic-bezier(0.16,1,0.3,1)_forwards]',
-                'data-[state=closed]:animate-[fadeIn_0.2s_cubic-bezier(0.16,1,0.3,1)_reverse_forwards]'
+                'data-[state=open]:animate-[fadeIn_var(--duration-base)_var(--ease-reveal)_forwards]',
+                'data-[state=closed]:animate-[fadeIn_var(--duration-fast)_var(--ease-reveal)_reverse_forwards]'
             )}
         />
         <RadixDialog.Content
             ref={ref}
             className={cn(
                 'fixed inset-x-0 bottom-0 z-50 outline-none',
-                'data-[state=open]:animate-[sheetUp_0.42s_cubic-bezier(0.32,0.72,0,1)_forwards]',
-                'data-[state=closed]:animate-[sheetDown_0.28s_cubic-bezier(0.32,0.72,0,1)_forwards]',
+                'data-[state=open]:animate-[sheetUp_var(--duration-sheet)_var(--ease-sheet)_forwards]',
+                'data-[state=closed]:animate-[sheetDown_var(--duration-sheet-out)_var(--ease-sheet)_forwards]',
                 className
             )}
             {...props}

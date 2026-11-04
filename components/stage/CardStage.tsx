@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { motion } from 'motion/react';
 import { cn } from '@/lib/utils';
+import { STAGE_SPRING, type StageSpring } from '@/lib/motion';
 import { CardInstance, Spread } from '../../types';
 import {
     CARD_H,
@@ -46,17 +47,23 @@ interface CardStageProps {
     shiftY?: number;
 }
 
-/** 各阶段的手感：洗牌有力、成阵稳、展开轻快 */
+/**
+ * 各阶段的手感：洗牌有力、成阵稳、展开轻快。
+ *
+ * 参数本身搬到了 lib/motion.ts —— 之前它们写在这个文件中间，
+ * 和 CSS 侧的时长是两套互不知情的数字。搬过去之后，"整场的手感"
+ * 有一个统一的落点，而不是散在组件里。
+ */
 const springFor = (phase: Phase) => {
     switch (phase) {
         case 'shuffle':
-            return { type: 'spring' as const, stiffness: 300, damping: 24, mass: 0.9 };
+            return STAGE_SPRING.shuffle;
         case 'spread':
-            return { type: 'spring' as const, stiffness: 250, damping: 28, mass: 0.85 };
+            return STAGE_SPRING.spread;
         case 'pick':
-            return { type: 'spring' as const, stiffness: 360, damping: 32, mass: 0.8 };
+            return STAGE_SPRING.pick;
         default:
-            return { type: 'spring' as const, stiffness: 380, damping: 40 };
+            return STAGE_SPRING.settle;
     }
 };
 
@@ -74,7 +81,7 @@ interface StageCardItemProps {
     interactive: boolean;
     index: number;
     phase: Phase;
-    spring: Record<string, unknown>;
+    spring: StageSpring;
     shiftX: number;
     shiftY: number;
     entry?: EntryRect;

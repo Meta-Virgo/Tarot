@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { DURATION } from '@/lib/motion';
 import { CardDefinition, CardInstance } from '../../types';
 import { CardBack, CardFront } from '../Card';
 import { CARD_H, CARD_W, Vp, WALL_TILT, wallExtra, wallMetrics } from './layouts';
@@ -11,13 +12,17 @@ interface DriftWallProps {
 }
 
 /**
- * 翻面时长，必须跟 index.css 里 .card-flip 的 0.62s 对上。
+ * 翻面时长，必须跟 index.css 里 .card-flip 的动画时长对上。
+ *
+ * 这个值现在两处引用（CSS 的 animation 与下面那个兜底定时器）。
+ * B0 之前它是各写一次的 0.62s / 620 —— 改一处就会让兜底定时器
+ * 和动画错位，所以统一从 lib/motion.ts 的 DURATION.flip 取。
  *
  * 260ms 那版快的不是"利落"，是"慌" —— 牌还没看清就翻完了。
  * 620ms 是一口气的长度：来得及看到牌立起来转过去、换了张脸。
  * 苹果的视图变换动画也大致在这条量级（0.5~0.7s）。
  */
-const FLIP_MS = 620;
+const FLIP_MS = DURATION.flip;
 
 /**
  * 哪张牌正面朝上。

@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { RIVER_SPRING } from '@/lib/motion';
 import { CardDefinition } from '../../types';
 import { CARD_H, CARD_W, RIVER_TILT, Vp, riverCols, riverFaceUp, riverMetrics, riverPose } from './layouts';
 import { StageCard } from './StageCard';
@@ -90,10 +91,7 @@ export const RiverStrip: React.FC<RiverStripProps> = ({ deck, vp }) => {
                                             animate={{ x: p.x, y: p.y, opacity: 1, rotate: p.rotate, scale: p.scale }}
                                             exit={{ y: p.y + 96, opacity: 0, transition: { duration: 0.32 } }}
                                             transition={{
-                                                type: 'spring',
-                                                stiffness: 190,
-                                                damping: 26,
-                                                mass: 0.9,
+                                                ...RIVER_SPRING,
                                                 delay: Math.min((i % 30) * 0.02, 0.4),
                                             }}
                                         >

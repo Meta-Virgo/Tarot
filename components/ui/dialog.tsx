@@ -31,9 +31,9 @@ const DialogOverlay = React.forwardRef<
         ref={ref}
         className={cn(
             'fixed inset-0 z-50 backdrop-blur-sm',
-            // 进出场由 Radix 的 data-state 驱动，不再依赖手写的 animate-fade-in
-            'data-[state=open]:animate-[fadeIn_0.3s_cubic-bezier(0.16,1,0.3,1)_forwards]',
-            'data-[state=closed]:animate-[fadeIn_0.2s_cubic-bezier(0.16,1,0.3,1)_reverse_forwards]',
+            // 进出场由 Radix 的 data-state 驱动，时长与曲线取自运动 token
+            'data-[state=open]:animate-[fadeIn_var(--duration-base)_var(--ease-reveal)_forwards]',
+            'data-[state=closed]:animate-[fadeIn_var(--duration-fast)_var(--ease-reveal)_reverse_forwards]',
             className
         )}
         {...props}
@@ -59,7 +59,7 @@ const DialogContent = React.forwardRef<
                 'fixed left-1/2 top-1/2 z-50 w-full max-w-sm -translate-x-1/2 -translate-y-1/2',
                 'bg-panel/95 backdrop-blur-xl rounded-2xl p-7 shadow-2xl border border-white',
                 'outline-none',
-                'data-[state=open]:animate-[fadeIn_0.4s_cubic-bezier(0.16,1,0.3,1)_forwards]',
+                'data-[state=open]:animate-[fadeIn_var(--duration-base)_var(--ease-reveal)_forwards]',
                 className
             )}
             {...props}

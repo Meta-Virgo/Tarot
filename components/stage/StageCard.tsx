@@ -20,7 +20,7 @@ export const StageCard: React.FC<StageCardProps> = ({ card, faceUp, animated = t
         style={{ perspective: 1200 }}
     >
         <div
-            className={`relative w-full h-full transform-style-3d ${animated ? 'transition-transform duration-700 ease-[cubic-bezier(0.32,0.72,0,1)]' : ''} ${faceUp ? '' : 'rotate-y-180'}`}
+            className={`relative w-full h-full transform-style-3d ${animated ? 'transition-transform duration-[var(--duration-slower)] ease-[var(--ease-sheet)]' : ''} ${faceUp ? '' : 'rotate-y-180'}`}
         >
             <div className="absolute inset-0 backface-hidden">
                 <CardFront card={card} isReversed={card.isReversed} />

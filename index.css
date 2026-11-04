@@ -26,14 +26,47 @@
     --color-ink-faint: #cbd5e1;
     --color-accent: #6366f1;
 
+    /*
+     * ---------------- 运动 token ----------------
+     *
+     * 抽这一层的理由：同一条曲线 cubic-bezier(0.16, 1, 0.3, 1) 在
+     * App.tsx 之外重复了十次，时长散成十几种，而且 JS 侧的 spring 参数
+     * （CardStage 的 four 组 stiffness/damping）和 CSS 侧的时长是完全
+     * 两套数字、互不知情 —— 调一处手感要翻遍全项目。
+     *
+     * 注册成 --ease-* 和 --duration-* 之后，Tailwind v4 会生成
+     * ease-reveal / duration-flip 这样的真工具类，CSS 和 JS 引用同一批值。
+     * （JS 侧见 lib/motion.ts。）
+     */
+
+    /* 进场/淡入：两端都软，末端稳稳停住 */
+    --ease-reveal: cubic-bezier(0.16, 1, 0.3, 1);
+    /* 通用变换：苹果那条曲线的形状，末端保留约 17% 余速，不"磨"到停 */
+    --ease-transform: cubic-bezier(0.38, 0.02, 0.3, 0.88);
+    /* 面板与抽屉：起手快、收尾缓 */
+    --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+    /* 悬停抬起：带一点回弹过冲，和原来的 spring 手感接近 */
+    --ease-hover: cubic-bezier(0.34, 1.36, 0.5, 1);
+
+    --duration-instant: 120ms;
+    --duration-fast: 180ms;
+    --duration-quick: 240ms;
+    --duration-base: 320ms;
+    --duration-slow: 500ms;
+    --duration-slower: 700ms;
+    /* 翻牌：与 DriftWall 的 FLIP_MS 同源，改这里要一起改 */
+    --duration-flip: 620ms;
+    --duration-sheet: 420ms;
+    --duration-sheet-out: 280ms;
+
     --animate-float: float 6s ease-in-out infinite;
     --animate-spin-slow: spin 20s linear infinite;
     --animate-spin-ultra-slow: spin 120s linear infinite;
     --animate-spin-reverse-slower: spin-reverse 80s linear infinite;
-    --animate-fade-in: fadeIn 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-    --animate-fade-in-up: fadeInUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    --animate-fade-in: fadeIn 0.8s var(--ease-reveal) forwards;
+    --animate-fade-in-up: fadeInUp 0.6s var(--ease-reveal) forwards;
     --animate-breathing: breathing 5s ease-in-out infinite;
-    --animate-wall-in: wallIn 0.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+    --animate-wall-in: wallIn 0.8s var(--ease-reveal) both;
 
     @keyframes wallIn {
         from { opacity: 0; }
@@ -79,7 +112,6 @@
         to { opacity: 0; transform: translateY(100%); }
     }
 }
-
 /* ---------------- 基础 ---------------- */
 
 @layer base {
@@ -165,7 +197,7 @@
     width: 100%;
     height: 100%;
     transform: none;
-    transition: transform 0.22s cubic-bezier(0.34, 1.36, 0.5, 1);
+    transition: transform var(--duration-quick) var(--ease-hover);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -246,7 +278,7 @@
  * 一百多张牌的 DOM 一个都不用碰。翻面开始时不会因为改样式而卡一下。
  */
 .wall-flipping .card-3d {
-    animation: cardFlip 0.62s cubic-bezier(0.38, 0.02, 0.3, 0.88) forwards;
+    animation: cardFlip var(--duration-flip) var(--ease-transform) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
