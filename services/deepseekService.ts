@@ -1,0 +1,213 @@
+import { CardInstance, Spread } from "../types";
+
+/**
+ * DeepSeek 解读服务
+ * ------------------------------------------------------------
+ * 模型：deepseek-flash（DeepSeek-V4.1-Flash）
+ * 接口：OpenAI 兼容格式，POST https://api.deepseek.com/chat/completions
+ * 说明：关闭思考模式，塔罗解读属于创意写作，不需要推理链，响应更快更省。
+ */
+
+const ENDPOINT = "https://api.deepseek.com/chat/completions";
+const MODEL = "deepseek-flash";
+const TIMEOUT_MS = 45_000;
+
+/** 清理用户可能误加的引号与空白 */
+const normalizeKey = (raw: string): string => raw.replace(/['"]/g, "").trim();
+
+/** 本地缓存键名 */
+const STORAGE_KEY = "tarot.deepseek.apiKey";
+
+/** 读取用户在本机缓存的 Key（浏览器 localStorage） */
+export const getStoredApiKey = (): string => {
+    try {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        return raw ? normalizeKey(raw) : "";
+    } catch {
+        return "";
+    }
+};
+
+/** 缓存 Key 到本机，传空字符串表示清除 */
+export const saveApiKey = (key: string): void => {
+    try {
+        const clean = normalizeKey(key);
+        if (clean) {
+            window.localStorage.setItem(STORAGE_KEY, clean);
+        } else {
+            window.localStorage.removeItem(STORAGE_KEY);
+        }
+    } catch {
+        /* localStorage 不可用（隐私模式等）时静默失败 */
+    }
+};
+
+/** 清除本机缓存的 Key */
+export const clearApiKey = (): void => {
+    try {
+        window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+        /* 忽略 */
+    }
+};
+
+/** 生成用于展示的掩码，如 sk-abc••••1f2g */
+export const maskApiKey = (key: string): string => {
+    const clean = normalizeKey(key);
+    if (!clean) return "";
+    if (clean.length <= 12) return "••••••••";
+    return `${clean.slice(0, 6)}••••${clean.slice(-4)}`;
+};
+
+/** 从构建环境变量读取 Key（开发者自用，优先级低于用户输入） */
+const readEnvKey = (): string => {
+    try {
+        // @ts-ignore
+        const env = import.meta?.env;
+        if (env) {
+            const key = env.VITE_DEEPSEEK_API_KEY;
+            if (key && String(key).trim()) return String(key);
+        }
+    } catch {
+        /* 忽略：非 Vite 环境 */
+    }
+    return "";
+};
+
+/** 最终使用的 Key：用户本地缓存优先，其次环境变量 */
+const readApiKey = (): string => getStoredApiKey() || normalizeKey(readEnvKey());
+
+/** 判断当前是否已有可用的 Key */
+export const hasApiKey = (): boolean => Boolean(readApiKey());
+
+class DeepSeekError extends Error {
+    constructor(public code: string, message?: string) {
+        super(message || code);
+        this.name = "DeepSeekError";
+    }
+}
+
+/** 调用对话接口，带超时与错误归类 */
+const chatCompletion = async (
+    systemPrompt: string,
+    userPrompt: string
+): Promise<string> => {
+    const apiKey = normalizeKey(readApiKey());
+    if (!apiKey) throw new DeepSeekError("API_KEY_MISSING");
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+
+    let response: Response;
+    try {
+        response = await fetch(ENDPOINT, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${apiKey}`,
+            },
+            body: JSON.stringify({
+                model: MODEL,
+                messages: [
+                    { role: "system", content: systemPrompt },
+                    { role: "user", content: userPrompt },
+                ],
+                stream: false,
+                thinking: { type: "disabled" },
+            }),
+            signal: controller.signal,
+        });
+    } catch (error: any) {
+        clearTimeout(timer);
+        if (error?.name === "AbortError") throw new DeepSeekError("TIMEOUT");
+        throw new DeepSeekError("NETWORK", error?.message);
+    }
+    clearTimeout(timer);
+
+    if (!response.ok) {
+        // 尽量读取服务端返回的错误详情，便于定位
+        let detail = "";
+        try {
+            const body = await response.json();
+            detail = body?.error?.message || "";
+        } catch {
+            /* 响应体非 JSON */
+        }
+
+        switch (response.status) {
+            case 401:
+                throw new DeepSeekError("API_KEY_INVALID", detail);
+            case 402:
+                throw new DeepSeekError("INSUFFICIENT_BALANCE", detail);
+            case 429:
+                throw new DeepSeekError("RATE_LIMIT", detail);
+            case 400:
+                throw new DeepSeekError("BAD_REQUEST", detail);
+            default:
+                throw new DeepSeekError("HTTP_ERROR", `HTTP ${response.status} ${detail}`);
+        }
+    }
+
+    const data = await response.json();
+    const content = data?.choices?.[0]?.message?.content;
+    if (!content || !String(content).trim()) {
+        throw new DeepSeekError("EMPTY_RESPONSE");
+    }
+    return String(content).trim();
+};
+
+const SYSTEM_PROMPT = `You are a tarot reader: warm, unhurried, quietly perceptive — someone speaking by candlelight, not performing on a stage.
+Follow these rules exactly:
+1. Plain text only. Never use Markdown: no **bold**, no *italics*, no # headings, no bullet lists.
+2. Never put orientation in brackets. When you name a card, write it as "upright The Fool" or "reversed The Moon".
+3. Never emit shorthand such as (6R).
+4. Read each card in the position it fell in, and let the cards form one continuous story rather than separate notes.
+5. Write in English. Keep it under 180 words.`;
+
+export const getTarotReading = async (
+    question: string,
+    spread: Spread,
+    cards: CardInstance[]
+): Promise<string> => {
+    const cardDesc = cards
+        .map((card, index) => {
+            const direction = card.isReversed ? "reversed" : "upright";
+            const meaning = card.isReversed ? card.reversed : card.upright;
+            const positionName = spread.positions[index]?.name ?? `card ${index + 1}`;
+            return `${index + 1}. [${positionName}] - ${direction} ${card.name}: ${meaning}`;
+        })
+        .join("\n");
+
+    const userPrompt = `The querent asks: "${question || "a reading for right now"}"
+Spread: ${spread.name} (${spread.description})
+Cards drawn:
+${cardDesc}
+
+Begin the reading.`;
+
+    try {
+        return await chatCompletion(SYSTEM_PROMPT, userPrompt);
+    } catch (error: any) {
+        console.error("DeepSeek API Error:", error);
+
+        const code = error instanceof DeepSeekError ? error.code : "UNKNOWN";
+        switch (code) {
+            case "API_KEY_MISSING":
+                return "No DeepSeek API key yet — click the key icon in the top right corner.";
+            case "API_KEY_INVALID":
+                return "That DeepSeek API key is invalid or expired. Click the key icon in the top right corner to enter it again.";
+            case "INSUFFICIENT_BALANCE":
+                return "The cards have gone quiet — your DeepSeek balance is used up. Top up and ask again.";
+            case "RATE_LIMIT":
+                return "Too many people asking at once. Give it a moment, then try again.";
+            case "TIMEOUT":
+                return "The connection to the other side took too long. Try once more.";
+            case "NETWORK":
+                return "Could not reach the DeepSeek service. Check your network or proxy and retry.";
+            case "EMPTY_RESPONSE":
+                return "Silence this time — nothing clear came back. Draw again.";
+            default:
+                return "Something interfered with the reading. Please try again shortly.";
+        }
+    }
+};

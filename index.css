@@ -1,0 +1,206 @@
+@import "tailwindcss";
+
+/* ---------------- 主题扩展 ---------------- */
+
+@theme {
+    --breakpoint-xs: 375px;
+
+    --font-serif: 'Songti SC', 'STSong', 'Noto Serif SC', 'SimSun', ui-serif, Georgia,
+        'Times New Roman', serif;
+
+    --animate-float: float 6s ease-in-out infinite;
+    --animate-spin-slow: spin 20s linear infinite;
+    --animate-spin-ultra-slow: spin 120s linear infinite;
+    --animate-spin-reverse-slower: spin-reverse 80s linear infinite;
+    --animate-fade-in: fadeIn 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    --animate-fade-in-up: fadeInUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    --animate-breathing: breathing 5s ease-in-out infinite;
+    --animate-wall-in: wallIn 0.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+
+    @keyframes wallIn {
+        from { opacity: 0; }
+        to { opacity: 1; }
+    }
+    @keyframes float {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-10px); }
+    }
+    @keyframes fadeIn {
+        from { opacity: 0; }
+        to { opacity: 1; }
+    }
+    @keyframes fadeInUp {
+        from { opacity: 0; transform: translateY(20px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes spin-reverse {
+        from { transform: rotate(360deg); }
+        to { transform: rotate(0deg); }
+    }
+    @keyframes breathing {
+        0%, 100% { opacity: 0.4; transform: scale(0.98); }
+        50% { opacity: 0.8; transform: scale(1.02); }
+    }
+}
+
+/* ---------------- 基础 ---------------- */
+
+@layer base {
+    /* 恢复 v3 的默认边框色，避免裸 border 变成 currentColor */
+    *,
+    ::before,
+    ::after {
+        border-color: var(--color-slate-200);
+    }
+
+    html {
+        -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        overflow-x: hidden;
+        background-color: #f3f4f8;
+        -webkit-tap-highlight-color: transparent;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+    }
+}
+
+/* ---------------- 滚动条 ---------------- */
+
+.custom-scrollbar::-webkit-scrollbar {
+    width: 3px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 10px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+/* ---------------- 牌墙漂移 ---------------- */
+
+/*
+ * 一整列向上走 loop 像素后接回原样，内容尾部重复过一遍，所以看不出接缝。
+ * 交给 CSS 而不是 rAF：transform 动画由合成线程直接跑，主线程一帧都不用管，
+ * 这是首屏从 45fps 拉回 60fps 的关键。
+ */
+@keyframes wallDrift {
+    from {
+        transform: translate3d(0, 0, 0);
+    }
+    to {
+        transform: translate3d(0, calc(-1 * var(--loop, 0px)), 0);
+    }
+}
+
+.wall-track {
+    animation-name: wallDrift;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+    will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wall-track {
+        animation: none !important;
+    }
+}
+
+/*
+ * 整墙翻面 —— 切大/小阿卡纳时，牌绕竖轴转过去换一张脸。
+ *
+ * 这一段是"一条曲线跑完全程"的，0° → 180°，中途没有任何 JS 参与。
+ *
+ * 上一版为了省 DOM，把翻转拆成「转走 0→90」和「转来 -90→0」两条独立的
+ * animation，靠 JS 在中间换内容。看起来聪明，实际是"卡牌会消失一下"的根源：
+ * 第一条播完，牌停在 90°（正侧对屏幕，可见宽度趋近 0），然后 React 要把
+ * 一百多张牌的内容全部重算重绘，再挂上第二条 —— 这中间几十毫秒，屏幕上
+ * 就是一片空的。点得越快、机器越慢，空得越久。
+ *
+ * 现在两面都真实存在（正面一层、背面一层，背面预先转 180°），
+ * 转到 90° 时 backface-visibility 自动把朝向观众的那一面换掉，
+ * 换面是个数学事件，没有耗时。牌的可见宽度只在 90° 这一个瞬时点为 0，
+ * 前后都在，不存在"消失一段"。
+ *
+ * 曲线：
+ *   cubic-bezier(0.38, 0.02, 0.30, 0.88)
+ *
+ * 两端都软、中段有力，这是苹果那条通用变换曲线的形状。但末端没让它归零 ——
+ * 一开始用的 (0.45, 0.05, 0.15, 1) 是标准的 ease-out，末端速度严格为 0，
+ * 结果"最后 10% 的角度花了 39% 的时间"：牌翻到 170° 附近几乎不动，
+ * 看着像卡住了。改到 0.88 之后末端还留 17% 的余速，尾段只占 27%，
+ * 是"稳稳停住"而不是"慢慢磨到停"。
+ *
+ * 实测进度：10% 时间 → 5°，40% → 90°，75% → 164°，100% → 180°。
+ */
+@keyframes cardFlip {
+    from {
+        transform: rotateY(0deg);
+    }
+    to {
+        transform: rotateY(180deg);
+    }
+}
+
+.card-3d {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    /* 两个面各自成一张纸，必须让它们活在同一个 3D 空间里才能背靠背 */
+    transform-style: preserve-3d;
+}
+
+.card-face {
+    position: absolute;
+    inset: 0;
+    /* 背对观众就整层不画 —— 90° 前后各显示一层，不会同时透出两张脸 */
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+}
+
+/* 背面预先转过去，和正面对着同一根轴、反方向 */
+.card-face-back {
+    transform: rotateY(180deg);
+}
+
+/*
+ * 动画挂在整面墙的一个类上，而不是逐张牌加 —— React 只需改一个 className，
+ * 一百多张牌的 DOM 一个都不用碰。翻面开始时不会因为改样式而卡一下。
+ */
+.wall-flipping .card-3d {
+    animation: cardFlip 0.62s cubic-bezier(0.38, 0.02, 0.3, 0.88) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wall-flipping .card-3d {
+        animation: none !important;
+    }
+}
+
+/* ---------------- 3D 翻转工具类 ---------------- */
+
+.transform-style-3d {
+    transform-style: preserve-3d;
+}
+.backface-hidden {
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+}
+.rotate-y-180 {
+    transform: rotateY(180deg);
+}
+
+/* 减少动效偏好：装饰性的循环动画直接停掉，翻牌等交互动效保留 */
+@media (prefers-reduced-motion: reduce) {
+    [class*='animate-spin'],
+    [class*='animate-breathing'],
+    [class*='animate-float'],
+    [class*='animate-pulse'] {
+        animation: none !important;
+    }
+}
