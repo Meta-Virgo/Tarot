@@ -96,14 +96,26 @@ export const useTilt = ({ max = 5, enabled = true }: UseTiltOptions = {}): UseTi
     }, [max, on]);
 
     /*
-     * 透视值要跟着元素尺寸走。
+     * 关掉时必须是彻底中性的 style。
      *
-     * 固定 1000px 在大元素上几乎看不出立体感，在很小的元素上又会夸张成
-     * 鱼眼。取元素宽度量级作为近似 —— Card.tsx 的牌宽 120px 用 1000
-     * 是"浅透视、像绕竖轴转"，这里沿用同一个思路。
+     * 这里踩过一个坑，代价是"牌会莫名其妙变大"，记下来：
+     *
+     * perspective 一旦不是 none，元素内部**已有**的 3D 变换就会被透视投影。
+     * 牌面本来就带一个翻牌用的 matrix3d（StageCard 的 rotate-y-180），
+     * 而且扇面里每张牌都有 rotate —— 于是只要父层给了 perspective，
+     * 旋转角度最大的那几张（扇面边缘）就被投影放大，比旁边的牌大出 1.6 倍。
+     *
+     * 更麻烦的是：这个副作用跟 tiltable 无关 —— 只要 style 里带了
+     * perspective，即使这个牌根本不响应倾斜，它照样会把子层的 3D 变换
+     * 投出来。所以关闭时必须返回 {}，不能只是把角度变量置零。
+     *
+     * （perspective 值本身取 1000px：牌宽 120px 用这个值是"浅透视、
+     * 像绕竖轴转"，与 Card.tsx 里翻牌层用的一致。）
      */
-    const style = React.useMemo<React.CSSProperties>(
-        () => ({
+    const style = React.useMemo<React.CSSProperties>(() => {
+        if (!on) return {};
+
+        return {
             perspective: '1000px',
             transform: 'rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg))',
             transformStyle: 'preserve-3d',
@@ -111,15 +123,12 @@ export const useTilt = ({ max = 5, enabled = true }: UseTiltOptions = {}): UseTi
              * 进入时短、离开时长一点：进入要跟手（延迟就脱节），
              * 离开要"松"回去（太快会像弹了一下）。
              */
-            transition: on
-                ? `transform ${active ? 'var(--duration-fast)' : 'var(--duration-slow)'} ${
-                      active ? 'var(--ease-hover)' : 'var(--ease-settle)'
-                  }`
-                : undefined,
-            willChange: on ? 'transform' : undefined,
-        }),
-        [on, active]
-    );
+            transition: `transform ${active ? 'var(--duration-fast)' : 'var(--duration-slow)'} ${
+                active ? 'var(--ease-hover)' : 'var(--ease-settle)'
+            }`,
+            willChange: 'transform',
+        };
+    }, [on, active]);
 
     return { ref, style, active };
 };

@@ -99,14 +99,26 @@ interface StageCardItemProps {
  * 悬停抬起最内层。四层各管一个 transform 属性 —— 不能合并成一层，
  * 因为 transform 是单值属性，后写的会整个覆盖前面（连一个 rotate 都不剩）。
  *
- * 用 offsetWidth 判断是否启用：tilt 只在解读阶段那三张上开，
- * 它们尺寸正常；其余阶段为 false，hook 直接不挂监听。
+ * 关闭时**不渲染这一层**，直接透传 children。
+ *
+ * 这一点是踩出来的：原来无论开不开都渲染一个带 perspective 的 div，
+ * 结果牌面自己那个翻牌用的 matrix3d 被透视投影，扇面里旋转角度最大的
+ * 三张牌被放大了约 1.6 倍（207px vs 130px）。perspective 的存在本身
+ * 就会影响子层的 3D 变换，跟 tiltable 无关。
+ *
+ * 所以倾斜是"加一层"，不是"常驻一层再置零"。
  */
 const TiltLayer: React.FC<{ enabled: boolean; children: React.ReactNode }> = ({
     enabled,
     children,
 }) => {
-    const { ref, style } = useTilt({ max: 5, enabled });
+    if (!enabled) return <>{children}</>;
+    return <TiltActive>{children}</TiltActive>;
+};
+
+/** 只有真的要倾斜时才挂 hook —— 关闭路径上连监听器都不注册 */
+const TiltActive: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+    const { ref, style } = useTilt({ max: 5, enabled: true });
     return (
         <div ref={ref} style={style} className="w-full h-full">
             {children}
@@ -196,8 +208,20 @@ const StageCardItem = React.memo(function StageCardItem({
                           x: entry.x + entry.w / 2 - vp.w / 2,
                           y: entry.y + entry.h / 2 - vp.h / 2,
                           rotate: entry.rotate ?? 0,
-                          scale: entry.w / CARD_W,
                           opacity: 1,
+                          /*
+                           * 这里**不能**再写 scale。
+                           *
+                           * 这是踩过的坑：A 阶段把 scale 下移到内层之后，
+                           * 外层的 animate 就不再声明 scale 了，但 initial
+                           * 里这行忘了删 —— motion 会保留 initial 的值而不会
+                           * 把它补间回默认，于是凡是有 entry 的牌（从卡带飞入
+                           * 的那一批）永久停在入场缩放 1.48 倍上，比旁边的牌
+                           * 大出近一半。表现就是"扇面里有几张明显偏大"。
+                           *
+                           * 缩放的唯一归属是内层（见下面 inner 的 initial/animate），
+                           * 两边都写就等于两套真相。
+                           */
                       }
                     : false
             }
@@ -239,6 +263,14 @@ const StageCardItem = React.memo(function StageCardItem({
             <TiltLayer enabled={Boolean(tiltable)}>
                 <motion.div
                     className="w-full h-full"
+                    /*
+                     * 缩放的唯一归属层。
+                     *
+                     * initial 承接"从卡带飞入"的起始尺寸（entry 有值时才给），
+                     * animate 是当前姿态的 scale —— 两者都在这一层，所以入场
+                     * 缩放会被正常补间掉。外层只负责位置/旋转，绝不碰 scale。
+                     */
+                    initial={entry ? { scale: entry.w / CARD_W } : false}
                     animate={{ scale: pose.scale }}
                     transition={spring}
                     style={{ willChange: 'transform' }}
