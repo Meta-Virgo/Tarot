@@ -248,20 +248,77 @@ const chatCompletion = async (
     }
 };
 
-const SYSTEM_PROMPT = `You are a tarot reader: warm, unhurried, quietly perceptive — someone speaking by candlelight, not performing on a stage.
+/*
+ * ============================================================
+ * 两次请求，而不是一次
+ * ============================================================
+ *
+ * 原来是一次请求返回一整段 180 词的解读，界面上按句切开逐词浮现。
+ * 现在「逐张」和「整体」是两屏，于是拆成两次：
+ *
+ *   逐张  —— 按位置分段，每段讲这一张牌在那个位置上说什么
+ *   整体  —— 五段读完、用户按下封印才请求，并且把五段一起喂回去
+ *
+ * 为什么值得多花一次往返：
+ *
+ * 1. 钱是按用户实际要的东西花的。只读逐张就走的人，不必为整体付费。
+ * 2. 整体解读的质量更高。模型先写完五段、再把五段当作已发生的事实
+ *    读一遍来总结，比"一边组织每张牌一边想着怎么收尾"要好 ——
+ *    后者常常为了照顾结构而让每段都变得没有个性。
+ * 3. 分段这件事不再需要模型去"记得分段"。逐张请求只要它按位置各写一段，
+ *    比让它在一整段流畅的散文里保持分界要可靠得多。
+ *
+ * 分隔符用一行三个井号，而不是 JSON：
+ * JSON 一旦被截断或模型多写了一个逗号，整段就废了；分隔符最坏情况只是
+ * 少切出一段，前面已经写好的部分仍然能读。流式渲染也更容易接。
+ */
+
+const SEGMENT_RULE = `Separate each position's paragraph with a line containing exactly three hash marks (###) and nothing else. This separator is a machine delimiter, not Markdown — never put it at the start of a paragraph as a heading.`;
+
+const PER_CARD_PROMPT = `You are a tarot reader: warm, unhurried, quietly perceptive — someone speaking by candlelight, not performing on a stage.
 Follow these rules exactly:
 1. Plain text only. Never use Markdown: no **bold**, no *italics*, no # headings, no bullet lists.
 2. Never put orientation in brackets. When you name a card, write it as "upright The Fool" or "reversed The Moon".
 3. Never emit shorthand such as (6R).
-4. Read each card in the position it fell in, and let the cards form one continuous story rather than separate notes.
-5. Write in English. Keep it under 180 words.`;
+4. Write one paragraph per position, in the order given. Each paragraph does two things: name what the card is saying, then say what that means *in that position*. Two to three sentences. Do not summarise the whole spread here — that comes later.
+5. ${SEGMENT_RULE}
+6. Write in English. Total under 190 words.`;
 
-export const getTarotReading = async (
-    question: string,
+const WHOLE_PROMPT = `You are a tarot reader: warm, unhurried, quietly perceptive — someone speaking by candlelight, not performing on a stage.
+The querent has already read your notes on each card, one by one. Now they want the whole.
+Follow these rules exactly:
+1. Plain text only. Never use Markdown: no **bold**, no *italics*, no # headings, no bullet lists.
+2. Never put orientation in brackets. Write "upright The Fool" or "reversed The Moon".
+3. Never emit shorthand such as (6R).
+4. Do not repeat the per-card notes back. The querent has just read them. Say what only becomes visible when the five are held together: which cards echo each other, which contradict, where the spread turns, what the shape of it is.
+5. Two paragraphs at most. Under 120 words. No greeting, no sign-off.
+6. Write in English.`;
+
+/**
+ * 把逐张的返回值切成段落。
+ *
+ * 分隔符不要求独占一行。
+ *
+ * 一开始写的是 /^\s*#{3}\s*$/m —— 严格的"### 单独成行"。实测模型并不遵守：
+ * 它会把 "###" 写在一段末尾的同一行，或者前后带空格地接在句号后面。
+ * 严格版于是切不开，五个 ### 全部原样留在正文里，整段挤进第一个位置，
+ * 后面四个位置显示"待解读"。
+ *
+ * 放宽成"任意位置出现三个井号"就稳了。代价是正文里若有牌名恰好含 ###
+ * 会被误切 —— 但牌名里不会有井号，这个代价是零。
+ */
+export const splitSegments = (text: string): string[] =>
+    text
+        .split(/#{3,}/)
+        .map((segment) => segment.replace(/\s+/g, " ").trim())
+        .filter(Boolean);
+
+/** 把牌与位置编成提示里的一段清单，两个请求共用 */
+const describeCards = (
     spread: Spread,
     cards: CardInstance[]
-): Promise<string> => {
-    const cardDesc = cards
+): string =>
+    cards
         .map((card, index) => {
             const direction = card.isReversed ? "reversed" : "upright";
             const meaning = card.isReversed ? card.reversed : card.upright;
@@ -270,14 +327,56 @@ export const getTarotReading = async (
         })
         .join("\n");
 
+/**
+ * 第一次请求：逐张
+ *
+ * 返回整段原文，由调用方用 splitSegments 切开。
+ * 这里不返回数组，是因为段数不一定等于牌数 —— 模型偶尔会多写一段或少写一段，
+ * 把它切坏不如原样交给上层，由上层按位置兜底对齐。
+ */
+export const getPerCardReading = async (
+    question: string,
+    spread: Spread,
+    cards: CardInstance[]
+): Promise<string> => {
     const userPrompt = `The querent asks: "${question || "a reading for right now"}"
 Spread: ${spread.name} (${spread.description})
 Cards drawn:
-${cardDesc}
+${describeCards(spread, cards)}
 
-Begin the reading.`;
+Write one paragraph for each of the ${cards.length} positions, in order, separated by ###.
+Begin.`;
 
-    return await chatCompletion(SYSTEM_PROMPT, userPrompt);
+    return await chatCompletion(PER_CARD_PROMPT, userPrompt);
+};
+
+/**
+ * 第二次请求：整体
+ *
+ * 关键是把上一次的逐张解读原样喂回去。
+ *
+ * 不这么做的话，模型会拿同样的牌再独立写一遍，写出来的"整体"和用户
+ * 刚读过的五段是两套说辞 —— 用户会觉得它在自相矛盾。喂回去之后，
+ * 它是在总结自己刚说过的话，连贯性有保证，也不必重复遣词。
+ */
+export const getWholeReading = async (
+    question: string,
+    spread: Spread,
+    cards: CardInstance[],
+    perCardText: string
+): Promise<string> => {
+    const userPrompt = `The querent asks: "${question || "a reading for right now"}"
+Spread: ${spread.name} (${spread.description})
+Cards drawn:
+${describeCards(spread, cards)}
+
+You have already written this, card by card:
+
+${perCardText}
+
+Now write the whole.`;
+
+    return await chatCompletion(WHOLE_PROMPT, userPrompt);
 };
 
 /**

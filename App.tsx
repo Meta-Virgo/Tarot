@@ -5,7 +5,8 @@ import {
 import { SPREADS, DECKS } from './constants';
 import { CardInstance, Spread } from './types';
 import {
-    getTarotReading, hasApiKey, saveApiKey, clearApiKey, getStoredApiKey, maskApiKey,
+    getPerCardReading, getWholeReading, splitSegments,
+    hasApiKey, saveApiKey, clearApiKey, getStoredApiKey, maskApiKey,
     READING_ERROR_HINT, toReadingError, humanizeErrorDetail, type ReadingErrorCode
 } from './services/deepseekService';
 import { CardStage, EntryRect, Phase } from './components/stage/CardStage';
@@ -19,21 +20,37 @@ import {
     Dialog, DialogContent, DialogDescription, DialogTitle,
 } from '@/components/ui/dialog';
 import { BottomSheet, BottomSheetContent } from '@/components/ui/bottom-sheet';
+import { SealButton } from '@/components/reading/SealButton';
+import { WholeReading } from '@/components/reading/WholeReading';
 import { withViewTransition } from '@/lib/view-transition';
 
-/**
- * 把解读文本拆成句子，用于逐句渐显。
+/*
+ * 逐张解读的段落 → 五个位置
  *
- * 句末符号中英都要认：界面换成英文之后，DeepSeek 回的是 "… . " 而不是 "。"，
- * 只按中文标点切的话，一整段会被当成一句，一次性糊上来。
+ * 模型被要求在每段之间写一行 ###（见 services 的 SEGMENT_RULE），
+ * 但它偶尔会多写一段、少写一段，或者在某段中间又插了一个分隔符。
+ * 这里按位置数对齐，而不是直接相信返回值：
+ *
+ *   段数 ≥ 牌数  → 多出来的并进最后一段（宁可多读一句，不要丢内容）
+ *   段数 < 牌数  → 缺的位置留空，界面上那一格显示"待解读"，
+ *                  而不是把后面几段往前挤、让位置与牌错配
+ *
+ * 位置错配比缺一段更糟：读者会以为第三张牌说的是第二张的事。
  */
-const splitReading = (text: string): string[] => {
-    if (!text) return [];
-    return text
-        .split(/\n+/)
-        .flatMap((paragraph) => paragraph.match(/[^。！？!?；;.]+[。！？!?；;.]?/g) ?? [paragraph])
-        .map((s) => s.trim())
-        .filter(Boolean);
+const alignSegments = (text: string, count: number): string[] => {
+    const raw = splitSegments(text);
+    const out: string[] = [];
+
+    for (let i = 0; i < count; i++) {
+        if (i < count - 1) {
+            out.push(raw[i] ?? '');
+        } else {
+            // 最后一段吃掉所有剩余，避免"多出来的一段凭空消失"
+            out.push(raw.slice(i).join(' '));
+        }
+    }
+
+    return out;
 };
 
 // --- Celestial Clockwork Magic Circle ---
@@ -102,6 +119,17 @@ export default function TarotApp() {
     const [isAiLoading, setIsAiLoading] = useState(false);
     const [showAiModal, setShowAiModal] = useState(false);
 
+    /*
+     * 整体解读：与逐张分开存。
+     *
+     * 拆成两个 state 而不是一个字符串加一个 mode，是因为它们在时间上
+     * 真的可以同时存在：用户按下封印、整体还在路上时，逐张那五段必须
+     * 原样留在面板里 —— 那是他已经读过的内容，不该因为再要一份而消失。
+     */
+    const [wholeReading, setWholeReading] = useState('');
+    const [isWholeLoading, setIsWholeLoading] = useState(false);
+    const [showWhole, setShowWhole] = useState(false);
+
     /* ---------------- API Key ---------------- */
     const [showKeyModal, setShowKeyModal] = useState(false);
     const [keyInput, setKeyInput] = useState('');
@@ -138,7 +166,10 @@ export default function TarotApp() {
      */
     const topBarRef = useRef<HTMLElement | null>(null);
     const [topBarBottom, setTopBarBottom] = useState<number | undefined>(undefined);
-    const readingSentences = useMemo(() => splitReading(aiReading), [aiReading]);
+    const readingSegments = useMemo(
+        () => alignSegments(aiReading, spread.cardCount),
+        [aiReading, spread.cardCount]
+    );
 
     useEffect(() => {
         if (phase !== 'pick') return;
@@ -223,6 +254,9 @@ export default function TarotApp() {
         setAiReading('');
         setAiError(null);
         setShowAiModal(false);
+        // 整体解读属于上一副牌，一并清掉
+        setWholeReading('');
+        setShowWhole(false);
         setPhase('shuffle');
 
         if (timerRef.current) window.clearTimeout(timerRef.current);
@@ -293,6 +327,8 @@ export default function TarotApp() {
         setAiReading('');
         setAiError(null);
         setShowAiModal(false);
+        setWholeReading('');
+        setShowWhole(false);
         setEntryRects(null);
     };
 
@@ -341,14 +377,48 @@ export default function TarotApp() {
 
     /* ---------------- 解读 ---------------- */
 
+    /*
+     * 错误处理抽出来共用。
+     *
+     * 两次请求会遇到同一批故障（Key 失效、余额不足、429），
+     * 原先这段逻辑内嵌在 requestReading 里，加第二次请求时就会被复制一遍，
+     * 然后两边慢慢长歪 —— 一边改了文案另一边没改。
+     */
+    const reportReadingError = (e: unknown, retry: () => void) => {
+        const err = toReadingError(e);
+        setAiError(err.code);
+
+        const hint = READING_ERROR_HINT[err.code];
+        notify.error(hint.message, {
+            description: humanizeErrorDetail(err.detail),
+            action: hint.action
+                ? {
+                      label: hint.action.label,
+                      onClick: () =>
+                          hint.action!.kind === 'key'
+                              ? openKeyModal(true)
+                              : retry(),
+                  }
+                : undefined,
+        });
+    };
+
     const requestReading = async () => {
         if (isAiLoading) return;
         setIsAiLoading(true);
         setShowAiModal(true);
         // 重新抽一次之前先把上一次的失败清掉，否则用户会看到旧报错
         setAiError(null);
+        /*
+         * 重抽时把整体解读一并作废。
+         *
+         * 不清的话，用户重抽之后按下封印，看到的会是上一副牌的整体解读 ——
+         * 而那五段文字对应的是已经不存在的牌阵，指涉全错。
+         */
+        setWholeReading('');
+        setShowWhole(false);
         try {
-            const text = await getTarotReading(userQuestion, spread, chosen);
+            const text = await getPerCardReading(userQuestion, spread, chosen);
             setAiReading(text);
         } catch (e) {
             /*
@@ -356,26 +426,45 @@ export default function TarotApp() {
              *
              * 正文位置留给牌义，错误交给 toast —— 这样"牌在说话"和
              * "这次没说成"在视觉上是两件事，而不是挤在同一块纸上。
-             * code 决定给什么动作：Key 相关直接开弹窗，其余给重试。
              */
-            const err = toReadingError(e);
-            setAiError(err.code);
-
-            const hint = READING_ERROR_HINT[err.code];
-            notify.error(hint.message, {
-                description: humanizeErrorDetail(err.detail),
-                action: hint.action
-                    ? {
-                          label: hint.action.label,
-                          onClick: () =>
-                              hint.action!.kind === 'key'
-                                  ? openKeyModal(true)
-                                  : requestReading(),
-                      }
-                    : undefined,
-            });
+            reportReadingError(e, requestReading);
         } finally {
             setIsAiLoading(false);
+        }
+    };
+
+    /**
+     * 第二次请求：整体
+     *
+     * 由封印触发。已经有结果就直接开屏，不重复请 —— 用户点开又关掉
+     * 再点开是很自然的动作，每次都重新请求既慢又费钱。
+     */
+    const requestWhole = async () => {
+        if (isWholeLoading) return;
+
+        if (wholeReading) {
+            setShowWhole(true);
+            return;
+        }
+
+        setShowWhole(true);
+        setIsWholeLoading(true);
+        setAiError(null);
+        try {
+            const text = await getWholeReading(userQuestion, spread, chosen, aiReading);
+            setWholeReading(text);
+        } catch (e) {
+            /*
+             * 失败时把整屏收掉。
+             *
+             * 留一个一直转圈的全屏层是最糟的结果：它盖住了用户刚读过的
+             * 五段，又没有给出任何东西。收回去之后，封印还在原地，
+             * 点一次就能重来。
+             */
+            setShowWhole(false);
+            reportReadingError(e, requestWhole);
+        } finally {
+            setIsWholeLoading(false);
         }
     };
 
@@ -683,7 +772,22 @@ export default function TarotApp() {
                      * 名字必须全局唯一，所以只挂在这一处（手机与桌面共用
                      * 同一个元素，不会同时出现两份）。
                      */
-                    <div className={`vt-reading-panel bg-white/95 backdrop-blur-xl border border-white shadow-[0_24px_70px_-30px_rgba(15,23,42,0.3)] flex flex-col ${vp.mobile ? 'max-h-[46vh] rounded-t-3xl rounded-b-none p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]' : 'h-[600px] rounded-3xl p-7'}`}>
+                    /*
+                     * 手机端是 h-[62vh] 而不是 max-h-[46vh]。
+                     *
+                     * max-h 只封顶不撑高 —— 面板缩到内容的最小高度，
+                     * 而"标题 70px + 概览条 36px"恰好把 46vh 吃满，
+                     * 剩下正文滚动区的实高是 0：实测 panel.h=112、
+                     * scroller.clientHeight=0，正文一个字都看不到。
+                     *
+                     * 改成固定高度之后，flex-1 + min-h-0 才有意义 ——
+                     * 中间那块会真的分到剩余空间并自己滚。
+                     *
+                     * 62vh 而不是 46vh：叙事是五段长文，46vh 一屏只放得下
+                     * 一段半，读起来要不停滚。62vh 留住了牌阵的上半部分，
+                     * 又给正文足够的高度。
+                     */
+                    <div className={`vt-reading-panel bg-white/95 backdrop-blur-xl border border-white shadow-[0_24px_70px_-30px_rgba(15,23,42,0.3)] flex flex-col ${vp.mobile ? 'h-[62vh] rounded-t-3xl rounded-b-none p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]' : 'h-[600px] rounded-3xl p-7'}`}>
                         {!showAiModal ? (
                             <div className="flex-1 flex flex-col min-h-0">
                                 <div className="text-center pb-4 border-b border-slate-100">
@@ -741,6 +845,36 @@ export default function TarotApp() {
                                         <Minimize2 size={17} />
                                     </button>
                                 </div>
+
+                                {/*
+                                 * 概览条
+                                 *
+                                 * 五个点，绿正红逆，点哪段跳哪段。
+                                 *
+                                 * 这里刻意不写位置名 —— 面板 460px 宽，五个名字
+                                 * 每个只剩 80px，"Foundation" 这种词会折行，
+                                 * 整条变成两行高矮不齐的标签。位置名在每段自己的
+                                 * 标题里已经有了，这里只需要"现在在第几个"。
+                                 */}
+                                <div className="flex gap-1.5 pt-3 pb-2.5 border-b border-slate-100/70 shrink-0">
+                                    {chosen.map((card, i) => (
+                                        <button
+                                            key={card.uuid}
+                                            onClick={() => setCurrentReading(i)}
+                                            aria-label={`Jump to ${spread.positions[i]?.name ?? `card ${i + 1}`}`}
+                                            className={`flex-1 flex flex-col items-center gap-1.5 pb-1.5 border-b-2 transition-colors duration-300 focus-visible:outline-none ${
+                                                currentReading === i
+                                                    ? 'border-indigo-400'
+                                                    : 'border-transparent hover:border-slate-200'
+                                            }`}
+                                        >
+                                            <span
+                                                className={`w-[5px] h-[5px] rounded-full ${card.isReversed ? 'bg-rose-400' : 'bg-emerald-400'}`}
+                                            />
+                                        </button>
+                                    ))}
+                                </div>
+
                                 <div className="flex-1 relative min-h-0">
                                     {isAiLoading && (
                                         <div className="absolute inset-0 z-50 flex items-center justify-center bg-white/70 backdrop-blur-sm">
@@ -748,28 +882,97 @@ export default function TarotApp() {
                                         </div>
                                     )}
                                     <div className={`absolute inset-0 overflow-y-auto custom-scrollbar pr-2 -mr-2 ${isAiLoading ? 'opacity-0' : 'opacity-100'}`}>
-                                        <div className="space-y-2 pt-4" data-reading>
+                                        {/*
+                                         * 滚动叙事：每张牌一段，段间有竖线串起来。
+                                         *
+                                         * 为什么是"叙事"而不是"五块卡片"：
+                                         * 这个牌阵的意义在于五张牌连起来讲一件事
+                                         * （prompt 第 4 条也这么要求模型）。
+                                         * 五张各自独立的卡片会读成五条互不相干的批注，
+                                         * 一条线串下来才读得成一个故事。
+                                         */}
+                                        <div className="pt-4" data-reading>
+                                            {chosen.map((card, i) => {
+                                                const segment = readingSegments[i];
+                                                const isLast = i === chosen.length - 1;
+                                                const Icon = card.icon;
+                                                const active = currentReading === i;
+
+                                                return (
+                                                    <div key={card.uuid} className="flex gap-3">
+                                                        {/*
+                                                         * 左侧轨道：缩略牌 + 竖线。
+                                                         *
+                                                         * 缩略牌是这张牌在本段里的"锚"，
+                                                         * 让读者不用回头核对上面那张牌
+                                                         * 是哪个位置 —— 位置名就在它右边。
+                                                         */}
+                                                        <div className="flex flex-col items-center shrink-0">
+                                                            <button
+                                                                onClick={() => setCurrentReading(i)}
+                                                                aria-label={`Read ${card.name}`}
+                                                                className={`w-[26px] h-[40px] rounded-[4px] bg-paper border flex items-center justify-center transition-all duration-300 focus-visible:outline-none ${
+                                                                    active
+                                                                        ? 'border-indigo-300 ring-2 ring-indigo-300/40'
+                                                                        : 'border-hairline/80 hover:border-indigo-200'
+                                                                }`}
+                                                            >
+                                                                <Icon
+                                                                    size={13}
+                                                                    strokeWidth={1.4}
+                                                                    className={
+                                                                        card.isReversed
+                                                                            ? 'text-rose-400/70 -rotate-180'
+                                                                            : 'text-indigo-400/70'
+                                                                    }
+                                                                />
+                                                            </button>
+                                                            {!isLast && <div className="w-px flex-1 bg-slate-100 mt-1.5" />}
+                                                        </div>
+
+                                                        <div className="flex-1 min-w-0 pb-4">
+                                                            <div className={`text-micro uppercase tracking-[0.22em] font-bold mb-0.5 transition-colors duration-300 ${active ? 'text-indigo-500' : 'text-indigo-300'}`}>
+                                                                {spread.positions[i]?.name ?? `Card ${i + 1}`}
+                                                            </div>
+                                                            <div className="flex items-baseline gap-2 mb-1">
+                                                                <span className="font-serif text-[12.5px] text-slate-800">
+                                                                    {card.name}
+                                                                </span>
+                                                                <span
+                                                                    className={`text-[7.5px] uppercase tracking-[0.12em] ${card.isReversed ? 'text-rose-500' : 'text-emerald-600'}`}
+                                                                >
+                                                                    {card.isReversed ? 'Reversed' : 'Upright'}
+                                                                </span>
+                                                            </div>
+
+                                                            {/* 缺段不硬填：模型少写一段时这里是"待解读"，而不是空一块 */}
+                                                            {segment ? (
+                                                                <p className="text-mini leading-[1.8] text-slate-600 font-light">
+                                                                    <TextReveal stagger={0.02}>{segment}</TextReveal>
+                                                                </p>
+                                                            ) : (
+                                                                <p className="text-mini leading-[1.8] text-slate-300 font-light">
+                                                                    No reading for this position.
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+
                                             {/*
-                                             * 逐句渐显改成逐词揭示（B2）。
+                                             * 封印：整个流程的转折点。
                                              *
-                                             * 原来是一句一个 animationDelay: i * 0.12s ——
-                                             * 快慢是写死的，和用户实际读到哪无关：句子一多，
-                                             * 最后一句要干等好几秒才出现；用户滚回去看上一句，
-                                             * 它也不会重新入场。
-                                             *
-                                             * TextReveal 用 useInView 触发，滚到哪读到哪；
-                                             * 而且是"遮罩 + 位移"而不是从 opacity:0 开始，
-                                             * 文字始终在 DOM 里，屏幕阅读器和 Ctrl+F 都拿得到。
+                                             * 只在五段都到齐之后出现 —— 还有段落没来时
+                                             * 按下去，模型总结的是一份被截断的材料。
                                              */}
-                                            {readingSentences.map((sentence, i) => (
-                                                <p
-                                                    key={i}
-                                                    className="text-xs md:text-sm text-slate-600 leading-7 font-serif font-light"
-                                                >
-                                                    <TextReveal>{sentence}</TextReveal>
-                                                </p>
-                                            ))}
-                                            <div className="pt-6 flex justify-center"><Sparkles className="text-indigo-200" size={16} /></div>
+                                            {!isAiLoading && (
+                                                <SealButton
+                                                    hint="The five, held together"
+                                                    loading={isWholeLoading}
+                                                    onClick={requestWhole}
+                                                />
+                                            )}
                                         </div>
                                     </div>
                                 </div>
@@ -870,6 +1073,23 @@ export default function TarotApp() {
                 </DialogContent>
             </Dialog>
         </div>
+
+        {/*
+         * 整体解读 · 全屏层
+         *
+         * 挂在主容器外面，和 Toaster 同级。
+         *
+         * 放进去是不行的：主容器带 isolation:isolate，那会造出一个新的
+         * 层叠上下文，里面有 z-[60] 也压不住主容器之外的任何东西 ——
+         * 而这一层要盖住的恰恰是主容器里的牌阵与面板。
+         */}
+        <WholeReading
+            open={showWhole}
+            onClose={() => setShowWhole(false)}
+            text={wholeReading}
+            cards={chosen}
+            loading={isWholeLoading}
+        />
 
         {/*
          * 通知容器。挂在主容器外面：主容器是 overflow-hidden 的且自带 isolation，
