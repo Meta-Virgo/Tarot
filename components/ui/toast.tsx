@@ -74,7 +74,7 @@ const ToastCard: React.FC<ToastCardProps> = ({
             <div className="flex-1 min-w-0">
                 <p className="text-sm-plus leading-relaxed text-ink">{message}</p>
                 {description && (
-                    <p className="mt-1 text-tiny leading-relaxed text-ink-faint">
+                    <p className="mt-1 text-tiny leading-relaxed text-ink-soft">
                         {description}
                     </p>
                 )}
@@ -118,7 +118,7 @@ const ToastCard: React.FC<ToastCardProps> = ({
  */
 const show = (kind: ToastKind, message: string, opts?: NotifyOptions) =>
     sonnerToast.custom(
-        (id) => (
+        (id: string | number) => (
             <ToastCard
                 id={id}
                 kind={kind}

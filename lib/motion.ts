@@ -45,14 +45,6 @@ export const STAGE_SPRING = {
     settle: { type: 'spring', stiffness: 380, damping: 40 },
 } as const satisfies Record<string, StageSpring>;
 
-/** 卡带逐张错峰入场的 spring（RiverStrip） */
-export const RIVER_SPRING: StageSpring = {
-    type: 'spring',
-    stiffness: 190,
-    damping: 26,
-    mass: 0.9,
-};
-
 /**
  * 时长（毫秒），与 index.css 的 --duration-* 一一对应。
  *

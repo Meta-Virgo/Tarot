@@ -1,76 +1,92 @@
-# 🔮 Mystic Tarot Oracle
+# 🔮 Mystic Tarot Oracle (`tarot.monocanto.com`)
 
-AI 塔罗牌占卜单页应用。Vite + React 19 + TypeScript，样式走 Tailwind v4 本地构建，动画用 motion，解读由 **DeepSeek** 提供。
+古典韦特塔罗（Rider-Waite-Smith）占卜单页应用。基于 **Vite + React 19 + TypeScript（strict）+ Tailwind CSS v4 + Motion**，全套 78 张牌面均为纯 CSS/SVG 矢量绘制，断网亦可离线抽牌与查阅结构化总览。
 
-## 本地运行
+## 本地开发与校验
 
-**前置要求**：Node.js
+**前置要求**：Node.js 22+（推荐 22 LTS 或 26+）
+
+> **首次补全类型依赖提示**：原仓库 `package-lock.json` 尚未锁定 `@types/react` / `@types/react-dom`。在联网环境首次推送触发新版 CI（含 `npm run typecheck`）前，请先执行一次 `npm install -D @types/react@^19 @types/react-dom@^19` 并提交同步后的 `package-lock.json`。
 
 ```bash
-npm install
+npm ci
+npm run typecheck
+npm test
 npm run dev
 ```
 
-默认打开 http://localhost:3000
+- 默认开发地址：`http://localhost:3000`
+- 生产构建：`npm run build`
+- 单元测试（Node 原生 `node:test`）：`npm test`
 
-## 配置 API Key
+## AI 推理网关双模式（零前端明文密钥）
 
-不需要改任何文件。首次点击「REVEAL PROPHECY」时会弹出输入框，粘贴你的 DeepSeek API Key 即可。
+本项目**严禁**将任何 API Key 通过 `VITE_*` 环境变量打包进浏览器静态产物，支持两种安全推理通道：
 
-- 密钥保存在浏览器 `localStorage`（键名 `tarot.deepseek.apiKey`），下次打开自动沿用，不必重复输入
-- 想更换或清除：点右上角的钥匙图标
-- 申请地址：https://platform.deepseek.com/api_keys
+1. **同源受控代理（默认，适用于 Monocanto `Line_00` 部署）**：
+   - 前端默认向同源 `/api/tarot/chat`（可通过 `.env` 的公开变量 `VITE_TAROT_API_ENDPOINT` 调整）发起 OpenAI 兼容 SSE 流式请求，不携带任何前端密钥。
+   - `Line_00` 宿主机 OpenResty 通过 `0600` 密钥片段注入限额子令牌并反代至本机 New API（`127.0.0.1:3010/v1/chat/completions`），启用零缓冲 SSE 与按 IP 限流。
+   - 若同源代理尚未部署或返回不可达，前端会自动优雅引导访客填写自有 Key。
+2. **自带密钥（BYOK）**：
+   - 点击右上角钥匙图标填写自有 API Key（支持 DeepSeek、New API、OpenAI 或任意 OpenAI 兼容网关），可选自定义 Endpoint URL 与 Model（默认 `deepseek-chat`）。
+   - 密钥仅保存在用户浏览器 `localStorage`，不上传至站点服务器，也不入库。
 
-密钥只存在你自己的浏览器里，不会上传到任何服务器，也不会写进代码仓库。
+### 解读体验与安全特性
+
+- **SSE 流式 + 渐进解锁**：逐张解读首字返回即刻解锁单牌阅读，后台并发流式织就终章总结；若终章偶发失败，完整保留逐张解读并提供独立“重试终章”入口。
+- **请求取消与退避**：重开、返回或卸载时立即通过 `AbortController` 取消飞行中请求防止串台；遇到 HTTP 429 自动解析 `Retry-After` 响应头并合理退避（上限 10s）。
+- **防刷与 Prompt 注入隔离**：前端限制提问长度 ≤ 300 字，服务层清洗伪造分隔符 `###` 并以 `<querent_question>...</querent_question>` XML 标签定界隔离。
+- **完整本地历史**：`localStorage` 归档最近 20 次占卜，支持完整回顾原始牌面、逐张 AI 解读与整体神谕。
 
 ## 交互流程
 
-整条流程由同一套坐标系统驱动：每张牌在任意阶段都有一个 `Pose`，由 motion 补间，所以任意两个布局之间都能平滑过渡。
+整条流程由统一坐标系（`components/stage/layouts.ts`）驱动：
 
-1. **卡带**：整副牌以 -16° 斜向紧密排布、无缝横向滚动，展示牌面。切换牌组时新增的牌从下方错峰飞入。
-2. **洗牌**：卡带上的牌原地起飞、旋转聚拢成一叠。
-3. **成阵**：预留的牌散开成所选牌阵，切换牌阵时直接滑向新坐标，不重排 DOM。
-4. **选牌**：整副牌按张数自动分排摊开（22 张一排、78 张两排、手机三排），抽中的牌飞回牌阵对应的虚线位。
-5. **解读**：牌阵放大翻开，右侧（手机为底部抽屉）显示牌义，可逐张点开看。
+1. **留白牌墙（`DriftWall`）**：78 张牌按斜向列无缝漂移，切换大阿卡纳 / 完整塔罗时触发 3D 翻面。
+2. **洗牌（Fisher-Yates）**：无偏随机洗牌并聚拢成叠。
+3. **成阵**：6 套古典牌阵实时丝滑过渡。
+4. **选牌**：支持拖拽、滚轮与键盘 Tab 聚焦自动居中的弧形牌扇。
+5. **解读**：桌面端右侧常驻精读面板；移动端采用可下滑/点按收起的受控底部抽屉，收起后可无遮挡点击舞台任意卡牌与顶栏功能。
 
-## 关于解读
+## 6 套古典牌阵
 
-- 模型：`deepseek-flash`（DeepSeek-V4.1-Flash）
-- 接口：OpenAI 兼容格式，`https://api.deepseek.com/chat/completions`
-- 已关闭思考模式（`thinking: { type: 'disabled' }`），塔罗解读属于创意写作，不需要推理链，响应更快也更省
+| 牌阵 | 英文名 | 张数 | 用途 |
+| --- | --- | --- | --- |
+| Daily Guidance | Daily | 1 | 当下的核心课题与指引 |
+| The Triangle | Three Card | 3 | 过去、现在、未来的时间流向 |
+| Mind · Body · Spirit | Sacred Triad | 3 | 物质现实、情绪心境与内在成长 |
+| Relationship | Relationship | 4 | 关系双方立场、核心动态与走向 |
+| Decision | Decision | 4 | 核心两难、双路径推演与建议 |
+| Celtic Cross | Celtic Cross | 10 | 经典韦特十牌阵，深度复杂议题 |
 
-## 部署
+牌组可在首页自由切换：**大阿卡纳（22 张）**或**完整塔罗（78 张）**。
 
-任何静态托管都可以（Vercel、Cloudflare Pages、Netlify 等），无需配置环境变量，也无需服务端。
+## 目录结构
 
-访问者在自己的浏览器里填入各自的 Key，互不影响。
-
-## 技术说明
-
-- **Tailwind v4 走 Vite 插件本地构建**（`@tailwindcss/vite`），不再用 CDN。主题扩展写在 `index.css` 的 `@theme` 里。
-- 3D 翻转依赖三个工具类：`transform-style-3d`、`backface-hidden`、`rotate-y-180`，定义在 `index.css` 底部。
-- 牌面、卡背全部用 CSS/SVG 绘制，不引用任何外部图片，断网也能完整显示。
-
-## 目录
-
-```
-components/
-  Card.tsx              牌面与卡背
-  stage/
-    layouts.ts          各阶段坐标计算（卡带/洗牌/牌阵/扇面）
-    CardStage.tsx       按阶段给每张牌分配 Pose 并补间
-    StageCard.tsx       单张牌的翻转与正反面
-    RiverStrip.tsx      斜向滚动卡带
+```text
+App.tsx                         主流程编排、移动端抽屉状态、流式调度与历史抽屉
+constants.tsx                   78 张韦特牌定义与 6 套牌阵配置
+types.ts                        核心 TypeScript 类型定义
 services/
-  deepseekService.ts    解读接口、密钥读写与错误归类
+  deepseekService.ts            双通道 AI 网关、SSE 流式、AbortSignal、Retry-After、Prompt 隔离
+components/
+  Card.tsx                      矢量牌面与卡背（支持背景墙轻量无网点模式）
+  reading/
+    SealButton.tsx              三层星盘小魔法阵封印按钮
+    WholeReading.tsx            全屏渐进式神谕剧场（流式、终章重试、焦点陷阱）
+  stage/
+    DriftWall.tsx               首页斜向漂移牌墙（React.memo）
+    CardStage.tsx               卡片舞台与 rAF 节流弧形牌扇
+    StageCard.tsx               单张牌 3D 翻转容器
+    layouts.ts                  统一坐标与 6 套牌阵几何计算
+  ui/                           本地化 Radix/Motion 原语（BottomSheet, Dialog, Sheet, Tabs, TextEffect, Toast）
+lib/
+  shuffle.ts                    标准 Fisher-Yates 洗牌算法
+  text-tokenize.ts              中英文混排逐字/逐词揭示分词器
+  spread-stats.ts               牌阵结构统计与离线本地总览
+  tarot-skill.ts                古典韦特占卜规范与上下文构造
+  history.ts                    本地占卜历史存取
+  motion.ts / tilt.ts / utils.ts / view-transition.ts
+tests/
+  tarot.test.ts                 Node 原生单元测试套件
 ```
-
-## 牌阵
-
-| 牌阵 | 张数 | 用途 |
-| --- | --- | --- |
-| 每日指引 | 1 | 当下的核心课题 |
-| 圣三角 | 3 | 过去、现在、未来的流向 |
-| 钻石阵 | 5 | 全方位的深入分析 |
-
-牌组可在首页切换：大阿卡纳（22 张）或完整塔罗（78 张）。

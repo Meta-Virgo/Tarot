@@ -3,63 +3,144 @@ import { Dialog as RadixDialog } from 'radix-ui';
 import { cn } from '@/lib/utils';
 
 /**
- * 底部抽屉
+ * 底部抽屉（基于 Radix Dialog）
  * ------------------------------------------------------------
- * 替换 App.tsx 里手机端那个手写的 `fixed inset-x-0 bottom-0` 面板。
- *
- * 它建在 Radix Dialog 之上，而不是另装一个抽屉库 —— 这一点是权衡过的：
- *
- *   Vaul（1.1.2）硬依赖独立的 @radix-ui/react-dialog，而我们已经在用
- *   聚合包 radix-ui 内部的同一份 dialog。装它会在依赖树里引入第二份
- *   dialog，并且 Vaul 声明的是 ^1.1.1、聚合包钉在 1.3.1，将来 npm update
- *   拉到 1.4 就可能让抽屉静默失效。而它唯一多给的东西是拖拽物理手感 ——
- *   这个界面当前**根本没有拖拽预期**（原来那根 w-10 h-1 只是装饰条）。
- *
- *   为不存在的预期，引入一个有版本漂移风险的依赖，不划算。
- *   所以这里复用同一份 dialog，拿到同样是移动端标准动作的
- *   遮罩点击关闭 + ESC + 上滑手势（见下面的 drag 支持）。
- *
- * 和 Dialog 的区别只有三处：贴在底部、滑入方向自下而上、带一根把手条。
+ * 支持受控 open / onOpenChange，提供遮罩点击关闭、ESC 关闭、
+ * 顶部把手下滑手势关闭以及点击把手快速收起，避免移动端锁定页面。
  */
 
-const BottomSheet = RadixDialog.Root;
+const BottomSheetCloseContext = React.createContext<(() => void) | null>(null);
+
+type BottomSheetProps = React.ComponentPropsWithoutRef<typeof RadixDialog.Root>;
+
+const BottomSheet: React.FC<BottomSheetProps> = ({ onOpenChange, children, ...props }) => {
+    const requestClose = React.useCallback(() => {
+        onOpenChange?.(false);
+    }, [onOpenChange]);
+
+    return (
+        <BottomSheetCloseContext.Provider value={requestClose}>
+            <RadixDialog.Root onOpenChange={onOpenChange} {...props}>
+                {children}
+            </RadixDialog.Root>
+        </BottomSheetCloseContext.Provider>
+    );
+};
+
 const BottomSheetTrigger = RadixDialog.Trigger;
 const BottomSheetClose = RadixDialog.Close;
+const BottomSheetTitle = RadixDialog.Title;
+const BottomSheetDescription = RadixDialog.Description;
+
+const SWIPE_CLOSE_THRESHOLD = 56;
 
 const BottomSheetContent = React.forwardRef<
     React.ComponentRef<typeof RadixDialog.Content>,
     React.ComponentPropsWithoutRef<typeof RadixDialog.Content> & {
-        /** 是否画那根把手条 */
+        /** 是否绘制可下滑/点击收起的顶部把手条 */
         handle?: boolean;
     }
->(({ className, children, handle = true, ...props }, ref) => (
-    <RadixDialog.Portal>
-        <RadixDialog.Overlay
-            className={cn(
-                'fixed inset-0 z-50 bg-slate-900/8 backdrop-blur-[2px]',
-                'data-[state=open]:animate-[fadeIn_var(--duration-base)_var(--ease-reveal)_forwards]',
-                'data-[state=closed]:animate-[fadeIn_var(--duration-fast)_var(--ease-reveal)_reverse_forwards]'
-            )}
-        />
-        <RadixDialog.Content
-            ref={ref}
-            className={cn(
-                'fixed inset-x-0 bottom-0 z-50 outline-none',
-                'data-[state=open]:animate-[sheetUp_var(--duration-sheet)_var(--ease-sheet)_forwards]',
-                'data-[state=closed]:animate-[sheetDown_var(--duration-sheet-out)_var(--ease-sheet)_forwards]',
-                className
-            )}
-            {...props}
-        >
-            {handle && (
-                <div className="flex justify-center pb-2.5" aria-hidden="true">
-                    <div className="h-1 w-10 rounded-full bg-ink-faint/70" />
-                </div>
-            )}
-            {children}
-        </RadixDialog.Content>
-    </RadixDialog.Portal>
-));
+>(({ className, children, handle = true, style, ...props }, ref) => {
+    const requestClose = React.useContext(BottomSheetCloseContext);
+    const [dragY, setDragY] = React.useState(0);
+    const [isDragging, setIsDragging] = React.useState(false);
+    const dragRef = React.useRef<{ active: boolean; startY: number; dy: number }>({
+        active: false,
+        startY: 0,
+        dy: 0,
+    });
+
+    const resetDrag = React.useCallback(() => {
+        dragRef.current.active = false;
+        dragRef.current.dy = 0;
+        setIsDragging(false);
+        setDragY(0);
+    }, []);
+
+    const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+        dragRef.current = { active: true, startY: e.clientY, dy: 0 };
+        setIsDragging(true);
+        try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+            /* 忽略不支持 pointer capture 的环境 */
+        }
+    };
+
+    const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (!dragRef.current.active) return;
+        const dy = Math.max(0, e.clientY - dragRef.current.startY);
+        dragRef.current.dy = dy;
+        setDragY(dy);
+    };
+
+    const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (!dragRef.current.active) return;
+        const movedY = dragRef.current.dy;
+        try {
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+            }
+        } catch {
+            /* 忽略 */
+        }
+        resetDrag();
+        if (movedY >= SWIPE_CLOSE_THRESHOLD) {
+            requestClose?.();
+        }
+    };
+
+    const mergedStyle: React.CSSProperties = {
+        ...style,
+        ...(dragY > 0
+            ? {
+                  transform: `translateY(${dragY}px)`,
+                  transition: isDragging ? 'none' : 'transform 220ms var(--ease-sheet)',
+              }
+            : {}),
+    };
+
+    return (
+        <RadixDialog.Portal>
+            <RadixDialog.Overlay
+                className={cn(
+                    'fixed inset-0 z-50 bg-slate-900/12 backdrop-blur-[2px]',
+                    'data-[state=open]:animate-[fadeIn_var(--duration-base)_var(--ease-reveal)_forwards]',
+                    'data-[state=closed]:animate-[fadeIn_var(--duration-fast)_var(--ease-reveal)_reverse_forwards]'
+                )}
+            />
+            <RadixDialog.Content
+                ref={ref}
+                style={mergedStyle}
+                className={cn(
+                    'fixed inset-x-0 bottom-0 z-50 outline-none',
+                    'data-[state=open]:animate-[sheetUp_var(--duration-sheet)_var(--ease-sheet)_forwards]',
+                    'data-[state=closed]:animate-[sheetDown_var(--duration-sheet-out)_var(--ease-sheet)_forwards]',
+                    className
+                )}
+                {...props}
+            >
+                {handle && (
+                    <div
+                        className="flex justify-center pt-2 pb-2.5 touch-none cursor-grab active:cursor-grabbing"
+                        onPointerDown={handlePointerDown}
+                        onPointerMove={handlePointerMove}
+                        onPointerUp={handlePointerEnd}
+                        onPointerCancel={handlePointerEnd}
+                    >
+                        <RadixDialog.Close
+                            aria-label="Hide reading panel"
+                            className="group px-6 py-1 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/70"
+                        >
+                            <span className="block h-1.5 w-11 rounded-full bg-slate-400/55 transition-colors group-hover:bg-indigo-400/80" />
+                        </RadixDialog.Close>
+                    </div>
+                )}
+                {children}
+            </RadixDialog.Content>
+        </RadixDialog.Portal>
+    );
+});
 BottomSheetContent.displayName = 'BottomSheetContent';
 
 export {
@@ -67,4 +148,6 @@ export {
     BottomSheetTrigger,
     BottomSheetContent,
     BottomSheetClose,
+    BottomSheetTitle,
+    BottomSheetDescription,
 };

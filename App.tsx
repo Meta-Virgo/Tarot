@@ -1,41 +1,97 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { motion } from 'motion/react';
 import {
-    Sparkles, Loader2, Minimize2, Eye, KeyRound, Trash2, Check, Shuffle, Layers
+    Eye,
+    KeyRound,
+    Trash2,
+    Check,
+    SendHorizontal,
+    Layers,
+    ArrowLeft,
+    Clock,
+    ExternalLink,
+    ChevronLeft,
+    ChevronRight,
+    ChevronDown,
+    ChevronUp,
+    RotateCcw,
+    SlidersHorizontal,
+    Sparkles,
 } from 'lucide-react';
 import { SPREADS, DECKS } from './constants';
-import { CardInstance, Spread } from './types';
+import type { CardInstance, Spread } from './types';
 import {
-    getPerCardReading, getWholeReading, splitSegments,
-    hasApiKey, saveApiKey, clearApiKey, getStoredApiKey, maskApiKey,
-    READING_ERROR_HINT, toReadingError, humanizeErrorDetail, type ReadingErrorCode
+    getPerCardReading,
+    getWholeReading,
+    splitSegments,
+    hasAvailableGateway,
+    getProxyEndpoint,
+    getDefaultModel,
+    DEFAULT_DIRECT_ENDPOINT,
+    MAX_QUESTION_LENGTH,
+    isValidApiKeyFormat,
+    validateEndpointUrl,
+    saveApiKey,
+    clearApiKey,
+    getStoredApiKey,
+    getStoredEndpoint,
+    saveEndpoint,
+    clearEndpoint,
+    getStoredModel,
+    saveModel,
+    clearModel,
+    maskApiKey,
+    READING_ERROR_HINT,
+    toReadingError,
+    humanizeErrorDetail,
+    type ReadingErrorCode,
 } from './services/deepseekService';
-import { CardStage, EntryRect, Phase } from './components/stage/CardStage';
+import { CardStage, type EntryRect, type Phase } from './components/stage/CardStage';
 import { DriftWall } from './components/stage/DriftWall';
-import { Vp } from './components/stage/layouts';
+import type { Vp } from './components/stage/layouts';
 import { AutoHeightTextarea } from '@/components/ui/auto-height-textarea';
 import { Toaster, notify } from '@/components/ui/toast';
-import { TextReveal, TextShimmer } from '@/components/ui/text-effect';
-import { Highlight, useHighlightSlots } from '@/components/ui/highlight';
+import { TextShimmer } from '@/components/ui/text-effect';
 import {
-    Dialog, DialogContent, DialogDescription, DialogTitle,
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogTitle,
 } from '@/components/ui/dialog';
-import { BottomSheet, BottomSheetContent } from '@/components/ui/bottom-sheet';
+import {
+    BottomSheet,
+    BottomSheetContent,
+    BottomSheetTitle,
+} from '@/components/ui/bottom-sheet';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Separator } from '@/components/ui/separator';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+    Sheet,
+    SheetContent,
+    SheetHeader,
+    SheetTitle,
+    SheetDescription,
+} from '@/components/ui/sheet';
 import { SealButton } from '@/components/reading/SealButton';
 import { WholeReading } from '@/components/reading/WholeReading';
 import { withViewTransition } from '@/lib/view-transition';
+import { spreadStats, statsLine, localSynthesisNote } from '@/lib/spread-stats';
+import { shuffleArray } from '@/lib/shuffle';
+import {
+    loadHistory,
+    createHistoryEntry,
+    appendHistory,
+    updateHistoryEntry,
+    removeHistoryEntry,
+    clearHistory,
+    type ReadingHistoryEntry,
+} from '@/lib/history';
 
-/*
- * 逐张解读的段落 → 五个位置
- *
- * 模型被要求在每段之间写一行 ###（见 services 的 SEGMENT_RULE），
- * 但它偶尔会多写一段、少写一段，或者在某段中间又插了一个分隔符。
- * 这里按位置数对齐，而不是直接相信返回值：
- *
- *   段数 ≥ 牌数  → 多出来的并进最后一段（宁可多读一句，不要丢内容）
- *   段数 < 牌数  → 缺的位置留空，界面上那一格显示"待解读"，
- *                  而不是把后面几段往前挤、让位置与牌错配
- *
- * 位置错配比缺一段更糟：读者会以为第三张牌说的是第二张的事。
+/**
+ * 逐张解读段落对齐牌阵位置：
+ * 段数 ≥ 牌数时多出部分并入最后一段；段数 < 牌数时缺失位置留空，防止错位。
  */
 const alignSegments = (text: string, count: number): string[] => {
     const raw = splitSegments(text);
@@ -45,7 +101,6 @@ const alignSegments = (text: string, count: number): string[] => {
         if (i < count - 1) {
             out.push(raw[i] ?? '');
         } else {
-            // 最后一段吃掉所有剩余，避免"多出来的一段凭空消失"
             out.push(raw.slice(i).join(' '));
         }
     }
@@ -53,38 +108,11 @@ const alignSegments = (text: string, count: number): string[] => {
     return out;
 };
 
-// --- Celestial Clockwork Magic Circle ---
-const SakuraMagicCircle = () => (
-    <div className="relative w-72 h-72 md:w-[420px] md:h-[420px] flex items-center justify-center pointer-events-none select-none">
-        <div className="absolute inset-0 animate-spin-ultra-slow opacity-60">
-            <svg viewBox="0 0 400 400" className="w-full h-full text-indigo-400 overflow-visible">
-                <circle cx="200" cy="200" r="195" fill="none" stroke="currentColor" strokeWidth="1" opacity="0.5" />
-                <circle cx="200" cy="200" r="150" fill="none" stroke="currentColor" strokeWidth="0.8" opacity="0.8" />
-                {Array.from({ length: 60 }).map((_, i) => (
-                    <line key={i} x1="200" y1="5" x2="200" y2={i % 5 === 0 ? '25' : '15'} stroke="currentColor" strokeWidth={i % 5 === 0 ? '1' : '0.5'} transform={`rotate(${i * 6} 200 200)`} opacity={i % 5 === 0 ? '0.8' : '0.3'} />
-                ))}
-            </svg>
-        </div>
-        <div className="absolute inset-[-10%] animate-spin-reverse-slower opacity-70">
-            <svg viewBox="0 0 500 500" className="w-full h-full text-indigo-300 overflow-visible">
-                {[0, 90, 180, 270].map((deg, i) => (
-                    <g key={i} transform={`rotate(${deg} 250 250) translate(0, -200)`}>
-                        <g className="animate-spin-slow origin-center">
-                            <circle cx="0" cy="0" r="35" fill="none" stroke="currentColor" strokeWidth="0.8" />
-                            <circle cx="0" cy="0" r="28" fill="none" stroke="currentColor" strokeWidth="0.5" strokeDasharray="3 2" />
-                            <path d="M0 -35 L0 35 M-35 0 L35 0" stroke="currentColor" strokeWidth="0.5" opacity="0.5" />
-                        </g>
-                    </g>
-                ))}
-            </svg>
-        </div>
-        <div className="absolute inset-[25%] animate-breathing">
-            <svg viewBox="0 0 200 200" className="w-full h-full text-indigo-600 overflow-visible">
-                <polygon points="100,10 125,80 195,80 140,125 160,190 100,150 40,190 60,125 5,80 75,80" fill="none" stroke="currentColor" strokeWidth="1.2" />
-            </svg>
-        </div>
-    </div>
-);
+const PRESET_QUESTIONS = [
+    'What should I focus on now?',
+    'Where is this bond heading?',
+    'What am I not seeing?',
+];
 
 export default function TarotApp() {
     /* ---------------- 流程状态 ---------------- */
@@ -93,83 +121,71 @@ export default function TarotApp() {
     const [deck, setDeck] = useState<CardInstance[]>([]);
     const [reserved, setReserved] = useState<string[]>([]);
     const [chosen, setChosen] = useState<CardInstance[]>([]);
-    /*
-     * 这里原来有一个 hoverId state。
-     *
-     * 它的唯一用途是让悬停的那张牌抬起，但代价是：鼠标每划过一张牌都要
-     * 更新 App 级 state、连带重算舞台上全部 78 张牌的 pose 并整盘重渲染。
-     * 抬起现在由 CSS（.stage-hover-lift 改 transform）完成，React 一次都不参与，
-     * 这个 state 连同它的两条清理逻辑一起删掉。
-     */
     const [entryRects, setEntryRects] = useState<Record<string, EntryRect> | null>(null);
     const [currentReading, setCurrentReading] = useState<number | null>(null);
+    /** 移动端 reading 阶段底部抽屉显式受控状态，避免锁死舞台与顶栏 */
+    const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
 
     /* ---------------- 输入与解读 ---------------- */
     const [userQuestion, setUserQuestion] = useState('');
+    const [questionFocused, setQuestionFocused] = useState(false);
     const [aiReading, setAiReading] = useState('');
-    /**
-     * 上一次解读失败的原因。
-     *
-     * 和 aiReading 分开存，是因为它们是两件不同的事：
-     * aiReading 是"牌说了什么"，这个是"这次为什么没说成"。
-     * 原来两者共用一个字符串变量，于是一次网络失败会占住正文位置，
-     * 用户既看不到牌义、又以为那是解读内容。
-     */
     const [aiError, setAiError] = useState<ReadingErrorCode | null>(null);
     const [isAiLoading, setIsAiLoading] = useState(false);
     const [showAiModal, setShowAiModal] = useState(false);
 
-    /*
-     * 整体解读：与逐张分开存。
-     *
-     * 拆成两个 state 而不是一个字符串加一个 mode，是因为它们在时间上
-     * 真的可以同时存在：用户按下封印、整体还在路上时，逐张那五段必须
-     * 原样留在面板里 —— 那是他已经读过的内容，不该因为再要一份而消失。
-     */
     const [wholeReading, setWholeReading] = useState('');
+    const [wholeError, setWholeError] = useState<ReadingErrorCode | null>(null);
     const [isWholeLoading, setIsWholeLoading] = useState(false);
     const [showWhole, setShowWhole] = useState(false);
+    const [loadingStage, setLoadingStage] = useState<'idle' | 'cards' | 'whole'>('idle');
 
-    /* ---------------- API Key ---------------- */
+    /* ---------------- API 设置（BYOK + 自定义端点/模型） ---------------- */
     const [showKeyModal, setShowKeyModal] = useState(false);
     const [keyInput, setKeyInput] = useState('');
+    const [endpointInput, setEndpointInput] = useState('');
+    const [modelInput, setModelInput] = useState('');
+    const [showAdvancedApi, setShowAdvancedApi] = useState(false);
     const [keyError, setKeyError] = useState('');
     const [savedKey, setSavedKey] = useState('');
+    const [savedEndpoint, setSavedEndpoint] = useState('');
+    const [savedModel, setSavedModel] = useState('');
     const [pendingReading, setPendingReading] = useState(false);
+
+    /* ---------------- 占卜历史 ---------------- */
+    const [history, setHistory] = useState<ReadingHistoryEntry[]>([]);
+    const [showHistoryModal, setShowHistoryModal] = useState(false);
+    const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null);
+    const activeHistoryIdRef = useRef<string | null>(null);
 
     /* ---------------- 其它 ---------------- */
     const [useFullDeck, setUseFullDeck] = useState(false);
     const [vp, setVp] = useState<Vp>({ w: 1280, h: 800, mobile: false });
-
-    /**
-     * 牌阵选择器的高亮块
-     *
-     * hover 单独存一份状态：高亮要同时响应"悬停"和"选中"两种意图，
-     * 而且悬停优先 —— 鼠标停在 B 上时，高亮应该在 B 而不是仍停在选中的 A。
-     * 这也是 Animate UI 那个 Highlight 描述的 "on click, on hover or with a
-     * controlled value" 里的受控用法。
-     */
-    const [spreadHover, setSpreadHover] = useState<number | null>(null);
-    const { setNode: setSpreadNode, style: spreadSlots } = useHighlightSlots(SPREADS.length);
+    const [spreadHoverId, setSpreadHoverId] = useState<string | null>(null);
 
     const timerRef = useRef<number | null>(null);
+    const readingAbortRef = useRef<AbortController | null>(null);
     const questionRef = useRef<HTMLTextAreaElement | null>(null);
-    /*
-     * 顶栏的下沿，实测后传给 CardStage。
-     *
-     * 牌阵空位不能顶到顶栏上去，但顶栏高度取决于字号、内边距和断点，
-     * 写死一个数字迟早对不上。所以量出来。
-     *
-     * 这里原来量的是选牌标题（"Draw 5 cards / Picked 0 / 5"）。
-     * 那行标题删掉之后，屏幕上方就只剩顶栏了，于是改量顶栏 ——
-     * 空位因此能用上整块空出来的高度，而不是继续给一行不存在的标题让位。
-     */
     const topBarRef = useRef<HTMLElement | null>(null);
     const [topBarBottom, setTopBarBottom] = useState<number | undefined>(undefined);
+
+    const proxyEndpoint = useMemo(() => getProxyEndpoint(), []);
+    const defaultModel = useMemo(() => getDefaultModel(), []);
+
     const readingSegments = useMemo(
         () => alignSegments(aiReading, spread.cardCount),
         [aiReading, spread.cardCount]
     );
+
+    const abortActiveReading = useCallback(() => {
+        if (readingAbortRef.current) {
+            readingAbortRef.current.abort();
+            readingAbortRef.current = null;
+        }
+        setIsAiLoading(false);
+        setIsWholeLoading(false);
+        setLoadingStage('idle');
+    }, []);
 
     useEffect(() => {
         if (phase !== 'pick') return;
@@ -177,7 +193,6 @@ export default function TarotApp() {
         if (!el) return;
         const measure = () => setTopBarBottom(el.getBoundingClientRect().bottom);
         measure();
-        // 字体加载完、或断点切换都可能改变顶栏高度
         const ro = new ResizeObserver(measure);
         ro.observe(el);
         return () => ro.disconnect();
@@ -185,27 +200,46 @@ export default function TarotApp() {
 
     useEffect(() => {
         setSavedKey(getStoredApiKey());
-        const update = () =>
-            setVp({ w: window.innerWidth, h: window.innerHeight, mobile: window.innerWidth < 768 });
-        update();
-        window.addEventListener('resize', update);
+        setSavedEndpoint(getStoredEndpoint());
+        setSavedModel(getStoredModel());
+        setHistory(loadHistory());
+
+        let resizeRaf: number | null = null;
+        const applyVp = () => {
+            resizeRaf = null;
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            const mobile = w < 768;
+            setVp((prev) =>
+                prev.w === w && prev.h === h && prev.mobile === mobile
+                    ? prev
+                    : { w, h, mobile }
+            );
+        };
+        const onResize = () => {
+            if (resizeRaf !== null) return;
+            resizeRaf = window.requestAnimationFrame(applyVp);
+        };
+
+        applyVp();
+        window.addEventListener('resize', onResize, { passive: true });
         return () => {
-            window.removeEventListener('resize', update);
+            window.removeEventListener('resize', onResize);
+            if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf);
             if (timerRef.current) window.clearTimeout(timerRef.current);
+            if (readingAbortRef.current) {
+                readingAbortRef.current.abort();
+                readingAbortRef.current = null;
+            }
         };
     }, []);
 
-    /**
-     * 提问框跟着字长自己长高这一步，已经搬进 components/ui/auto-height-textarea。
-     *
-     * 逻辑一字未改（先归零再读 scrollHeight、上限 120px），只是从这里挪走了：
-     * 让 App 少挂一个副作用，也让它能被别处复用。
-     */
-
     /* ---------------- 流程动作 ---------------- */
 
-    /** 卡带 → 洗牌：先拍下每张牌此刻在屏幕上的位置，再让舞台从那里接手 */
+    /** 卡带 → 洗牌：拍下当前可见牌坐标 + Fisher-Yates 均匀洗牌 */
     const startShuffle = useCallback(() => {
+        abortActiveReading();
+
         const rects: Record<string, EntryRect> = {};
         const nearest: Record<string, number> = {};
         const cx = vp.w / 2;
@@ -217,12 +251,6 @@ export default function TarotApp() {
             const id = el.dataset.riverId;
             if (!id || !el.offsetWidth || !el.offsetHeight) return;
 
-            /*
-             * 墙是 3D 透视的：同一张牌在左右两侧投影出来大小并不一样，
-             * 整副牌又在墙上重复铺了几遍。所以这里取「离屏幕中心最近的那一份」，
-             * 并用投影尺寸反推缩放 —— 舞台上的牌第一帧就落在它刚刚的位置。
-             * 透视下牌是梯形，宽高比会略有出入，取两者平均最稳。
-             */
             const k = (r.width / el.offsetWidth + r.height / el.offsetHeight) / 2;
             const dist = Math.hypot(r.left + r.width / 2 - cx, r.top + r.height / 2 - cy);
             if (nearest[id] !== undefined && nearest[id] <= dist) return;
@@ -237,31 +265,31 @@ export default function TarotApp() {
             };
         });
 
-                const source = useFullDeck ? DECKS.full : DECKS.majors;
-        const shuffled: CardInstance[] = [...source]
-            .sort(() => Math.random() - 0.5)
-            .map((c) => ({
-                ...c,
-                isReversed: Math.random() < 0.32,
-                uuid: `${c.id}-${Math.random().toString(36).slice(2, 9)}`,
-            }));
+        const source = useFullDeck ? DECKS.full : DECKS.majors;
+        const shuffled: CardInstance[] = shuffleArray(source).map((c) => ({
+            ...c,
+            isReversed: Math.random() < 0.32,
+            uuid: `${c.id}-${Math.random().toString(36).slice(2, 9)}`,
+        }));
 
         setDeck(shuffled);
         setReserved(shuffled.slice(0, spread.cardCount).map((c) => c.uuid));
         setEntryRects(rects);
         setChosen([]);
         setCurrentReading(null);
+        setMobileSheetOpen(false);
         setAiReading('');
         setAiError(null);
         setShowAiModal(false);
-        // 整体解读属于上一副牌，一并清掉
         setWholeReading('');
+        setWholeError(null);
         setShowWhole(false);
+        activeHistoryIdRef.current = null;
         setPhase('shuffle');
 
         if (timerRef.current) window.clearTimeout(timerRef.current);
         timerRef.current = window.setTimeout(() => setPhase('spread'), 1200);
-    }, [useFullDeck, spread.cardCount, vp.w]);
+    }, [useFullDeck, spread.cardCount, vp.w, vp.h, abortActiveReading]);
 
     /** 切换牌阵：只换目标坐标，卡片自己滑过去 */
     const changeSpread = (next: Spread) => {
@@ -283,6 +311,10 @@ export default function TarotApp() {
             const idx = chosen.findIndex((c) => c.uuid === card.uuid);
             if (idx < 0) return;
             setCurrentReading(idx);
+            setShowAiModal(false);
+            if (vp.mobile) {
+                setMobileSheetOpen(true);
+            }
             return;
         }
 
@@ -292,53 +324,70 @@ export default function TarotApp() {
 
         const next = [...chosen, card];
         setChosen(next);
-        /*
-         * 原来这里要清一次 hoverId："抽走后原来的悬停卡片已经换人，
-         * 清掉高亮避免留下抬起的一张"。
-         *
-         * 现在不需要了，而且行为更正确：抬起是 CSS 的 :hover 状态，
-         * 鼠标还停在原处、牌飞走了，那张牌的 :hover 自然失效；
-         * 新落位的那张由鼠标位置决定，不存在"残留一张抬着"的可能。
-         */
+
         if (next.length === spread.cardCount) {
             if (timerRef.current) window.clearTimeout(timerRef.current);
-            /*
-             * 只有这一步走视图过渡。
-             *
-             * 这里恰好是 UI 真正缺动画的一刻：牌飞到位之后，解读面板
-             * 是硬 popping 进来的（桌面端尤其明显）。前一阶段那种
-             * "整面牌墙飞过去"的切换不加 —— 牌本身有 spring 补间，
-             * 再叠一层会是动画套动画。理由写在 lib/view-transition.ts。
-             */
-            timerRef.current = window.setTimeout(
-                () => withViewTransition(() => setPhase('reading')),
-                900
-            );
+            timerRef.current = window.setTimeout(() => {
+                const entry = createHistoryEntry(userQuestion, spread, next);
+                activeHistoryIdRef.current = entry.id;
+                setHistory(appendHistory(entry));
+                withViewTransition(() => {
+                    setCurrentReading(0);
+                    setMobileSheetOpen(true);
+                    setPhase('reading');
+                });
+            }, 900);
         }
     };
 
-    const resetGame = () => {
+    const resetGame = useCallback(() => {
+        abortActiveReading();
         if (timerRef.current) window.clearTimeout(timerRef.current);
         setPhase('river');
         setDeck([]);
         setReserved([]);
         setChosen([]);
         setCurrentReading(null);
+        setMobileSheetOpen(false);
         setAiReading('');
         setAiError(null);
         setShowAiModal(false);
         setWholeReading('');
+        setWholeError(null);
         setShowWhole(false);
+        activeHistoryIdRef.current = null;
         setEntryRects(null);
+    }, [abortActiveReading]);
+
+    const handleBack = () => {
+        abortActiveReading();
+        if (timerRef.current) window.clearTimeout(timerRef.current);
+        if (phase === 'pick') {
+            setChosen([]);
+            setCurrentReading(null);
+            setPhase('spread');
+            return;
+        }
+        if (phase === 'spread') {
+            resetGame();
+        }
     };
 
-    /* ---------------- Key 管理 ---------------- */
+    /* ---------------- Key 与网关设置 ---------------- */
 
     const openKeyModal = (continueReading = false) => {
+        const currentKey = getStoredApiKey();
+        const currentEndpoint = getStoredEndpoint();
+        const currentModel = getStoredModel();
         setPendingReading(continueReading);
         setKeyInput('');
+        setEndpointInput(currentEndpoint);
+        setModelInput(currentModel);
+        setShowAdvancedApi(Boolean(currentEndpoint || currentModel));
         setKeyError('');
-        setSavedKey(getStoredApiKey());
+        setSavedKey(currentKey);
+        setSavedEndpoint(currentEndpoint);
+        setSavedModel(currentModel);
         setShowKeyModal(true);
     };
 
@@ -350,21 +399,46 @@ export default function TarotApp() {
     };
 
     const handleSaveKey = () => {
-        const value = keyInput.trim();
-        if (!value) { setKeyError('Paste your API key first'); return; }
-        if (!/^sk-[A-Za-z0-9_-]{10,}$/.test(value)) {
-            setKeyError('That does not look right — DeepSeek keys start with sk-');
+        const rawKey = keyInput.trim();
+        const endpointCheck = validateEndpointUrl(endpointInput);
+        if (!endpointCheck.ok) {
+            setKeyError(endpointCheck.reason);
             return;
         }
-        saveApiKey(value);
-        setSavedKey(getStoredApiKey());
+
+        if (rawKey && !isValidApiKeyFormat(rawKey)) {
+            setKeyError('Key must be at least 8 printable characters without spaces');
+            return;
+        }
+
+        if (!rawKey && !savedKey && pendingReading && !proxyEndpoint) {
+            setKeyError('Paste your API key first');
+            return;
+        }
+
+        if (rawKey) {
+            saveApiKey(rawKey);
+        }
+        saveEndpoint(endpointCheck.value);
+        saveModel(modelInput.trim());
+
+        const nextKey = getStoredApiKey();
+        const nextEndpoint = getStoredEndpoint();
+        const nextModel = getStoredModel();
+        setSavedKey(nextKey);
+        setSavedEndpoint(nextEndpoint);
+        setSavedModel(nextModel);
         setKeyInput('');
         setKeyError('');
         setShowKeyModal(false);
 
         if (pendingReading) {
             setPendingReading(false);
-            requestReading();
+            if (aiReading && !wholeReading) {
+                void requestWholeOnly(aiReading);
+            } else {
+                void requestFullProphecy();
+            }
         }
     };
 
@@ -375,17 +449,21 @@ export default function TarotApp() {
         setKeyError('');
     };
 
-    /* ---------------- 解读 ---------------- */
+    const handleResetAdvanced = () => {
+        clearEndpoint();
+        clearModel();
+        setSavedEndpoint('');
+        setSavedModel('');
+        setEndpointInput('');
+        setModelInput('');
+        setKeyError('');
+    };
 
-    /*
-     * 错误处理抽出来共用。
-     *
-     * 两次请求会遇到同一批故障（Key 失效、余额不足、429），
-     * 原先这段逻辑内嵌在 requestReading 里，加第二次请求时就会被复制一遍，
-     * 然后两边慢慢长歪 —— 一边改了文案另一边没改。
-     */
+    /* ---------------- AI 流式解读（两阶段渐进解锁 + 取消防串台） ---------------- */
+
     const reportReadingError = (e: unknown, retry: () => void) => {
         const err = toReadingError(e);
+        if (err.code === 'ABORTED') return;
         setAiError(err.code);
 
         const hint = READING_ERROR_HINT[err.code];
@@ -395,107 +473,247 @@ export default function TarotApp() {
                 ? {
                       label: hint.action.label,
                       onClick: () =>
-                          hint.action!.kind === 'key'
-                              ? openKeyModal(true)
-                              : retry(),
+                          hint.action!.kind === 'key' ? openKeyModal(true) : retry(),
                   }
                 : undefined,
         });
     };
 
-    const requestReading = async () => {
-        if (isAiLoading) return;
-        setIsAiLoading(true);
-        setShowAiModal(true);
-        // 重新抽一次之前先把上一次的失败清掉，否则用户会看到旧报错
-        setAiError(null);
-        /*
-         * 重抽时把整体解读一并作废。
-         *
-         * 不清的话，用户重抽之后按下封印，看到的会是上一副牌的整体解读 ——
-         * 而那五段文字对应的是已经不存在的牌阵，指涉全错。
-         */
+    /** 单独重试第 2 阶段终章总结（不丢弃已生成的逐张解读） */
+    const requestWholeOnly = async (perCardSource?: string) => {
+        const sourceNotes = perCardSource ?? aiReading;
+        if (!sourceNotes.trim()) {
+            await requestFullProphecy();
+            return;
+        }
+
+        abortActiveReading();
+        const controller = new AbortController();
+        readingAbortRef.current = controller;
+        const historyId = activeHistoryIdRef.current;
+
+        setShowWhole(true);
+        setWholeError(null);
         setWholeReading('');
-        setShowWhole(false);
+        setIsWholeLoading(true);
+        setLoadingStage('whole');
+
         try {
-            const text = await getPerCardReading(userQuestion, spread, chosen);
-            setAiReading(text);
+            const wholeText = await getWholeReading(
+                userQuestion,
+                spread,
+                chosen,
+                sourceNotes,
+                {
+                    signal: controller.signal,
+                    onChunk: (partial) => {
+                        if (!controller.signal.aborted) {
+                            setWholeReading(partial);
+                        }
+                    },
+                }
+            );
+            if (controller.signal.aborted) return;
+
+            setWholeReading(wholeText);
+            if (historyId) {
+                setHistory(updateHistoryEntry(historyId, { wholeReading: wholeText }));
+            }
         } catch (e) {
-            /*
-             * 失败不再写进 aiReading。
-             *
-             * 正文位置留给牌义，错误交给 toast —— 这样"牌在说话"和
-             * "这次没说成"在视觉上是两件事，而不是挤在同一块纸上。
-             */
-            reportReadingError(e, requestReading);
+            const err = toReadingError(e);
+            if (err.code === 'ABORTED') return;
+            setWholeReading('');
+            setWholeError(err.code);
+            reportReadingError(err, () => {
+                void requestWholeOnly(sourceNotes);
+            });
         } finally {
-            setIsAiLoading(false);
+            if (readingAbortRef.current === controller) {
+                readingAbortRef.current = null;
+            }
+            setIsWholeLoading(false);
+            setLoadingStage('idle');
         }
     };
 
     /**
-     * 第二次请求：整体
-     *
-     * 由封印触发。已经有结果就直接开屏，不重复请 —— 用户点开又关掉
-     * 再点开是很自然的动作，每次都重新请求既慢又费钱。
+     * 一键全屏神谕推演（SSE 流式 + 渐进解锁）：
+     * - 第 1 阶段首个 chunk 到达即解锁逐张阅读界面，不再干等 15~45s；
+     * - 第 1 阶段完成后立即保存并在后台流式生成第 2 阶段终章总结；
+     * - 若第 2 阶段失败，保留第 1 阶段成果与阅读视图，并在终章页提供独立重试入口。
      */
-    const requestWhole = async () => {
-        if (isWholeLoading) return;
-
-        if (wholeReading) {
+    const requestFullProphecy = async () => {
+        if (isAiLoading || isWholeLoading) {
             setShowWhole(true);
             return;
         }
 
+        if (wholeReading && aiReading) {
+            setShowWhole(true);
+            return;
+        }
+
+        if (aiReading && !wholeReading) {
+            await requestWholeOnly(aiReading);
+            return;
+        }
+
+        abortActiveReading();
+        const controller = new AbortController();
+        readingAbortRef.current = controller;
+        const historyId = activeHistoryIdRef.current;
+
         setShowWhole(true);
-        setIsWholeLoading(true);
         setAiError(null);
+        setWholeError(null);
+        setAiReading('');
+        setWholeReading('');
+        setIsAiLoading(true);
+        setLoadingStage('cards');
+
+        let completedPerCard = '';
+
         try {
-            const text = await getWholeReading(userQuestion, spread, chosen, aiReading);
-            setWholeReading(text);
+            completedPerCard = await getPerCardReading(userQuestion, spread, chosen, {
+                signal: controller.signal,
+                onChunk: (partial) => {
+                    if (!controller.signal.aborted) {
+                        setAiReading(partial);
+                    }
+                },
+            });
+
+            if (controller.signal.aborted) return;
+
+            setAiReading(completedPerCard);
+            setIsAiLoading(false);
+            if (historyId) {
+                setHistory(updateHistoryEntry(historyId, { aiReading: completedPerCard }));
+            }
         } catch (e) {
-            /*
-             * 失败时把整屏收掉。
-             *
-             * 留一个一直转圈的全屏层是最糟的结果：它盖住了用户刚读过的
-             * 五段，又没有给出任何东西。收回去之后，封印还在原地，
-             * 点一次就能重来。
-             */
+            const err = toReadingError(e);
+            if (readingAbortRef.current === controller) {
+                readingAbortRef.current = null;
+            }
+            setIsAiLoading(false);
+            setLoadingStage('idle');
+
+            if (err.code === 'ABORTED') return;
+
+            setAiReading('');
             setShowWhole(false);
-            reportReadingError(e, requestWhole);
+
+            if (err.code === 'PROXY_UNAVAILABLE' || err.code === 'API_KEY_MISSING') {
+                setAiError(err.code);
+                notify.info(READING_ERROR_HINT[err.code].message);
+                openKeyModal(true);
+                return;
+            }
+
+            reportReadingError(err, () => {
+                void requestFullProphecy();
+            });
+            return;
+        }
+
+        // 第 2 阶段：后台流式生成整体总结，失败不丢弃第 1 阶段逐张解读
+        setLoadingStage('whole');
+        setIsWholeLoading(true);
+
+        try {
+            const wholeText = await getWholeReading(
+                userQuestion,
+                spread,
+                chosen,
+                completedPerCard,
+                {
+                    signal: controller.signal,
+                    onChunk: (partial) => {
+                        if (!controller.signal.aborted) {
+                            setWholeReading(partial);
+                        }
+                    },
+                }
+            );
+
+            if (controller.signal.aborted) return;
+
+            setWholeReading(wholeText);
+            if (historyId) {
+                setHistory(updateHistoryEntry(historyId, { wholeReading: wholeText }));
+            }
+        } catch (e) {
+            const err = toReadingError(e);
+            if (err.code === 'ABORTED') return;
+            setWholeReading('');
+            setWholeError(err.code);
+            reportReadingError(err, () => {
+                void requestWholeOnly(completedPerCard);
+            });
         } finally {
+            if (readingAbortRef.current === controller) {
+                readingAbortRef.current = null;
+            }
             setIsWholeLoading(false);
+            setLoadingStage('idle');
         }
     };
 
-    const handleActionClick = () => {
-        if (aiReading) { setShowAiModal(true); return; }
-        /*
-         * 上一次失败了：这次点击直接重来。
-         *
-         * 不能落到下面那句 `if (!hasApiKey())` —— 401（Key 失效）的情况下
-         * hasApiKey() 仍然是 true，会一路走到 requestReading 用同一个坏 Key
-         * 再失败一次，用户看着像"点了没反应"。重试由这里明确接住。
-         */
-        if (aiError) { requestReading(); return; }
-        if (isAiLoading) return;
-        if (!hasApiKey()) { openKeyModal(true); return; }
-        requestReading();
+    const handleSealClick = () => {
+        if (isAiLoading || isWholeLoading) {
+            setShowWhole(true);
+            return;
+        }
+        if (wholeReading && aiReading) {
+            setShowWhole(true);
+            return;
+        }
+        if (aiReading && wholeError) {
+            setShowWhole(true);
+            return;
+        }
+        if (!hasAvailableGateway()) {
+            openKeyModal(true);
+            return;
+        }
+        void requestFullProphecy();
     };
 
     /* ---------------- 布局辅助 ---------------- */
 
     const stageShiftX = phase === 'reading' && !vp.mobile ? -168 : 0;
-    const stageShiftY = phase === 'reading' && vp.mobile ? -140 : 0;
+    const stageShiftY =
+        phase === 'reading' && vp.mobile ? (mobileSheetOpen ? -140 : -24) : 0;
     const activeReading = currentReading !== null ? chosen[currentReading] : null;
+    const localStats = useMemo(() => spreadStats(chosen), [chosen]);
+    const localStatsSummary = useMemo(() => statsLine(localStats), [localStats]);
+    const localOverviewNote = useMemo(() => localSynthesisNote(localStats), [localStats]);
+    const selectedHistory = useMemo(
+        () => history.find((item) => item.id === selectedHistoryId) ?? null,
+        [history, selectedHistoryId]
+    );
+    const selectedHistorySegments = useMemo(
+        () =>
+            selectedHistory?.aiReading
+                ? alignSegments(selectedHistory.aiReading, selectedHistory.cards.length)
+                : [],
+        [selectedHistory]
+    );
+
+    const hasCustomSettings = Boolean(savedKey || savedEndpoint || savedModel);
+    const questionCharCount = Array.from(userQuestion).length;
+
+    const selectAdjacentCard = (delta: -1 | 1) => {
+        if (chosen.length <= 1) return;
+        setCurrentReading((prev) => {
+            const base = prev ?? 0;
+            return Math.max(0, Math.min(chosen.length - 1, base + delta));
+        });
+    };
 
     return (
-        /*
-         * 外层 fragment 只负责一件事：把 Toaster 留在主容器外面。
-         * 主容器是 overflow-hidden 的且自带 isolation，toast 挂在它里面会被裁掉。
-         */
         <>
-        <div className="relative min-h-screen bg-canvas text-slate-800 font-sans overflow-hidden">
+        <div className="relative min-h-dvh bg-canvas text-slate-800 font-sans overflow-hidden">
             {/* 背景氛围 */}
             <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
                 <div className="absolute top-[-10%] left-[10%] w-[120vw] md:w-[70vw] h-[120vw] md:h-[70vw] bg-indigo-100/40 rounded-full blur-[80px] md:blur-[120px]" />
@@ -505,16 +723,6 @@ export default function TarotApp() {
             {/* 阶段一：平面牌墙 */}
             {phase === 'river' && (
                 <>
-                    {/*
-                     * 牌墙永远用整副 78 张铺：22 张分不满列，同一张牌会在上下同时露脸。
-                     */}
-                    {/*
-                     * 底色：冷调淡紫，比牌暗一档。
-                     *
-                     * 牌是冷白（#fdfcff），背景必须比它暗，牌才有轮廓。
-                     * 原来背景中心是 #f2f4fa，只比牌暗 3% —— 牌几乎"贴"在背景上，
-                     * 加上雾化就糊成一片灰。这里整体压深约 4%，色相不变。
-                     */}
                     <div
                         className="absolute inset-0 z-0 pointer-events-none"
                         style={{
@@ -523,14 +731,6 @@ export default function TarotApp() {
                         }}
                     />
                     <DriftWall deck={DECKS.full} vp={vp} flipKey={useFullDeck} />
-                    {/*
-                     * 上下两条贴边渐隐，等高、同色、互为镜像。
-                     *
-                     * 它们不是在"画一条边"，而是让牌从那道边里慢慢地淡出去 ——
-                     * 牌墙一直向上漂，漂到顶边被截断会露出硬切口；
-                     * 底部同理，牌从下方浮出来也需要一层过渡。
-                     * 两条必须一样高（13vh）、一样深，少一条画面就一头重一头轻。
-                     */}
                     <div className="absolute inset-x-0 top-0 h-[13vh] z-10 pointer-events-none bg-gradient-to-b from-canvas-deep to-transparent" />
                     <div className="absolute inset-x-0 bottom-0 h-[13vh] z-10 pointer-events-none bg-gradient-to-t from-canvas-deep to-transparent" />
                 </>
@@ -550,47 +750,65 @@ export default function TarotApp() {
                     shiftX={stageShiftX}
                     shiftY={stageShiftY}
                     slotTopBound={topBarBottom}
+                    selectedUuid={activeReading?.uuid ?? null}
                 />
             )}
 
             {/* 顶栏 */}
             <header ref={topBarRef} className="fixed top-0 inset-x-0 z-40 px-4 md:px-6 py-5 flex items-center justify-between">
-                <div className="w-9" aria-hidden="true" />
+                <div className="flex items-center gap-2 min-w-[80px]">
+                    {(phase === 'spread' || phase === 'pick') && (
+                        <button
+                            onClick={handleBack}
+                            aria-label={phase === 'pick' ? 'Back to spread selection' : 'Back to question'}
+                            className="w-9 h-9 flex items-center justify-center rounded-full border border-white bg-white/60 text-slate-500 hover:text-indigo-600 hover:bg-white transition-all duration-300 backdrop-blur-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60"
+                        >
+                            <ArrowLeft size={16} />
+                        </button>
+                    )}
+                </div>
                 <button onClick={resetGame} className="flex flex-col items-center group">
                     <h1 className="text-base md:text-lg font-serif text-slate-700 tracking-[0.34em] font-light">ORACLE</h1>
                     <div className="w-0 group-hover:w-full h-[1px] bg-indigo-300 mt-1.5 transition-all duration-500" />
                 </button>
-                <button
-                    onClick={() => openKeyModal(false)}
-                    aria-label={savedKey ? `DeepSeek key set (${maskApiKey(savedKey)})` : 'Set your DeepSeek API key'}
-                    className={`w-9 h-9 flex items-center justify-center rounded-full border transition-all duration-300 backdrop-blur-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 ${savedKey ? 'text-indigo-500 bg-indigo-50/70 border-indigo-100 hover:bg-indigo-100/70' : 'text-slate-400 bg-white/60 border-white hover:text-indigo-500 hover:bg-white'}`}
-                >
-                    <KeyRound size={16} />
-                </button>
+                <div className="flex items-center justify-end gap-2 min-w-[80px]">
+                    <button
+                        onClick={() => {
+                            setSelectedHistoryId(null);
+                            setShowHistoryModal(true);
+                        }}
+                        aria-label={`Reading history (${history.length})`}
+                        className="relative w-9 h-9 flex items-center justify-center rounded-full border border-white bg-white/60 text-slate-500 hover:text-indigo-600 hover:bg-white transition-all duration-300 backdrop-blur-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60"
+                    >
+                        <Clock size={15} />
+                        {history.length > 0 && (
+                            <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-indigo-500/90 text-white text-[8px] font-medium flex items-center justify-center">
+                                {history.length}
+                            </span>
+                        )}
+                    </button>
+                    <button
+                        onClick={() => openKeyModal(false)}
+                        aria-label={
+                            savedKey
+                                ? `API key configured (${maskApiKey(savedKey)})`
+                                : 'Configure AI gateway & API key'
+                        }
+                        className={`w-9 h-9 flex items-center justify-center rounded-full border transition-all duration-300 backdrop-blur-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 ${
+                            hasCustomSettings
+                                ? 'text-indigo-600 bg-indigo-50/75 border-indigo-100 hover:bg-indigo-100/70'
+                                : 'text-slate-500 bg-white/60 border-white hover:text-indigo-600 hover:bg-white'
+                        }`}
+                    >
+                        <KeyRound size={16} />
+                    </button>
+                </div>
             </header>
 
             {/* ================= 阶段一 UI ================= */}
             {phase === 'river' && (
-                <div className="relative z-20 min-h-screen flex flex-col items-center justify-end px-6 pb-16 md:pb-20">
-                    {/*
-                     * 标题在画面上半部，提问那块纸贴在底部。
-                     *
-                     * 标题是一句神谕式的问话，不是品牌名 —— 牌在问，你在下面答。
-                     * 所以它必须回到画面中间、和底部的输入框拉成一条竖线，
-                     * 中间那一大片空出来的牌墙就是"等待"本身。
-                     *
-                     * 标题背后垫一层很淡的雾：牌墙是深色的线稿，字直接压上去会糊。
-                     * 雾只罩住这一块（420×220），整面墙的浓淡不受影响。
-                     */}
+                <div className="relative z-20 min-h-dvh flex flex-col items-center justify-end px-6 pb-16 md:pb-20">
                     <div className="relative mt-[24vh] mb-auto text-center">
-                        {/*
-                         * 这块雾要用很实的浓度（0.97 起）。
-                         * 牌墙是深色线稿，0.8 上下的白只够把它"压淡"，
-                         * 线还会从字缝里穿过去 —— 试过 0.92，标题左边那张牌的
-                         * 边框和一根权杖清清楚楚地浮在 W 和 H 之间。
-                         * 只能让中心这一段几乎不透明，靠外侧 20% 快速化开，
-                         * 才不会看出"贴了一块白"。
-                         */}
                         <div
                             className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[300px] md:w-[900px] md:h-[420px] pointer-events-none"
                             style={{
@@ -598,7 +816,7 @@ export default function TarotApp() {
                                     'radial-gradient(closest-side, rgba(238,242,251,0.99) 0%, rgba(238,242,251,0.97) 52%, rgba(238,242,251,0.72) 76%, rgba(238,242,251,0) 100%)',
                             }}
                         />
-                        <p className="relative text-micro tracking-[0.45em] md:tracking-[0.55em] text-slate-400 uppercase mb-4">Tarot Oracle</p>
+                        <p className="relative text-micro tracking-[0.45em] md:tracking-[0.55em] text-slate-500 uppercase mb-4">Tarot Oracle</p>
                         <h2
                             className="relative font-serif text-display md:text-display-lg text-slate-800 tracking-[0.14em] md:tracking-[0.18em] font-light"
                             style={{ textShadow: '0 0 26px rgba(238,242,251,0.95)' }}
@@ -607,59 +825,110 @@ export default function TarotApp() {
                         </h2>
                     </div>
 
-                    {/*
-                     * 一块纸：写字、换牌组、开始洗牌，三件事收在同一个框里。
-                     * 底边那道 13vh 的渐隐带正好接住它：纸浮在雾上，不是钉在墙上。
-                     *
-                     * Enter 直接开始，Shift+Enter 换行；中文输入法选词时按的那下 Enter
-                     * 不算提交（isComposing），否则选个词就把牌洗了。
-                     */}
                     <div className="relative w-full max-w-[476px]">
-                        <div className="absolute -inset-1 rounded-[30px] bg-gradient-to-r from-indigo-100/80 to-white/0 blur-lg" />
-                        <div className="relative rounded-[22px] border border-white bg-white/90 px-5 pt-[18px] pb-3 backdrop-blur-md shadow-[0_18px_46px_-24px_rgba(15,23,42,0.3)] transition-colors duration-300 focus-within:border-indigo-100">
-                            <AutoHeightTextarea
-                                ref={questionRef}
-                                rows={1}
-                                value={userQuestion}
-                                onChange={(e) => setUserQuestion(e.target.value)}
-                                onKeyDown={(e) => {
-                                    if (e.key !== 'Enter' || e.shiftKey) return;
-                                    if (e.nativeEvent.isComposing) return;
-                                    e.preventDefault();
-                                    startShuffle();
-                                }}
-                                placeholder="Write what you want to ask…"
-                                className="font-serif text-sm leading-6 tracking-wide text-ink placeholder:text-ink-soft/70"
-                                style={{ height: 24 }}
-                            />
+                        <div
+                            className={`absolute bottom-full left-0 right-0 mb-3 flex flex-col items-start gap-1.5 ${
+                                questionFocused && !userQuestion.trim()
+                                    ? 'pointer-events-auto'
+                                    : 'pointer-events-none'
+                            }`}
+                        >
+                            {PRESET_QUESTIONS.map((q, idx) => (
+                                <button
+                                    key={q}
+                                    type="button"
+                                    tabIndex={questionFocused && !userQuestion.trim() ? 0 : -1}
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={() => {
+                                        setUserQuestion(q);
+                                        questionRef.current?.focus();
+                                    }}
+                                    style={{
+                                        transitionDelay:
+                                            questionFocused && !userQuestion.trim() ? `${idx * 45}ms` : '0ms',
+                                    }}
+                                    className={`rounded-full border border-white/90 bg-white/78 px-3.5 py-1.5 font-serif text-mini tracking-wide text-slate-600 backdrop-blur-md shadow-[0_8px_22px_-14px_rgba(30,41,59,0.22)] transition-all duration-300 ease-[var(--ease-reveal)] hover:bg-white hover:border-indigo-200/80 hover:text-indigo-600 hover:-translate-y-0.5 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 ${
+                                        questionFocused && !userQuestion.trim()
+                                            ? 'opacity-100 translate-y-0'
+                                            : 'opacity-0 translate-y-2'
+                                    }`}
+                                >
+                                    {q}
+                                </button>
+                            ))}
+                        </div>
 
-                            <div className="mt-2.5 flex items-center justify-between">
-                                <div className="flex items-center gap-0.5">
-                                    <button
+                        {/* 带柔和冷紫光晕的提问框 */}
+                        <div className="relative">
+                            <div className="absolute -inset-1.5 rounded-[30px] bg-gradient-to-r from-indigo-200/75 via-violet-100/45 to-white/10 blur-xl pointer-events-none" />
+                            <div className="relative rounded-[22px] border border-white bg-white/92 px-5 pt-[18px] pb-3 backdrop-blur-xl shadow-[0_18px_46px_-24px_rgba(15,23,42,0.3)] transition-colors duration-300 focus-within:border-indigo-100">
+                                <AutoHeightTextarea
+                                    ref={questionRef}
+                                    rows={1}
+                                    maxLength={MAX_QUESTION_LENGTH}
+                                    value={userQuestion}
+                                    onFocus={() => setQuestionFocused(true)}
+                                    onBlur={() => setQuestionFocused(false)}
+                                    onChange={(e) =>
+                                        setUserQuestion(
+                                            Array.from(e.target.value)
+                                                .slice(0, MAX_QUESTION_LENGTH)
+                                                .join('')
+                                        )
+                                    }
+                                    onKeyDown={(e) => {
+                                        if (e.key !== 'Enter' || e.shiftKey) return;
+                                        if (e.nativeEvent.isComposing) return;
+                                        e.preventDefault();
+                                        startShuffle();
+                                    }}
+                                    placeholder="Write what you want to ask…"
+                                    aria-label="Your tarot question"
+                                    className="font-serif text-sm leading-6 tracking-wide text-ink placeholder:text-ink-soft/75"
+                                    style={{ height: 24 }}
+                                />
+
+                                <div className="mt-2.5 flex items-center justify-between gap-2">
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
                                         onClick={() => setUseFullDeck((v) => !v)}
-                                        className="flex items-center gap-1.5 rounded-full px-2 py-1.5 text-mini tracking-wide text-slate-500 transition-colors hover:bg-indigo-50/70 hover:text-indigo-600"
+                                        className="h-7 px-2 text-mini font-normal text-slate-600"
                                     >
                                         <Layers size={12} strokeWidth={1.6} />
                                         {useFullDeck ? 'Full deck · 78 cards' : 'Major Arcana · 22 cards'}
-                                    </button>
-                                </div>
+                                    </Button>
 
-                                {/*
-                                 * 按钮一直能点（有人就想不写问题直接抽），
-                                 * 只是没写字时压淡一档 —— 写完字它会沉下去，
-                                 * 那一瞬间就是"可以开始了"的提示。
-                                 */}
-                                <button
-                                    onClick={startShuffle}
-                                    aria-label="Begin the shuffle"
-                                    className={`group flex h-9 w-9 items-center justify-center rounded-full text-white transition-all duration-500 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 ${
-                                        userQuestion.trim()
-                                            ? 'bg-slate-800 shadow-[0_10px_24px_-12px_rgba(30,41,59,0.75)] hover:bg-indigo-600'
-                                            : 'bg-slate-800/55 hover:bg-indigo-600'
-                                    }`}
-                                >
-                                    <Shuffle size={14} className="transition-transform duration-700 group-hover:rotate-180" />
-                                </button>
+                                    <div className="flex items-center gap-2.5">
+                                        {questionCharCount > 0 && (
+                                            <span
+                                                aria-live="polite"
+                                                className={`text-tiny tabular-nums transition-colors ${
+                                                    questionCharCount >= MAX_QUESTION_LENGTH
+                                                        ? 'text-rose-500 font-medium'
+                                                        : questionCharCount >= MAX_QUESTION_LENGTH - 40
+                                                          ? 'text-amber-600'
+                                                          : 'text-slate-400'
+                                                }`}
+                                            >
+                                                {questionCharCount} / {MAX_QUESTION_LENGTH}
+                                            </span>
+                                        )}
+
+                                        <Button
+                                            size="icon"
+                                            onClick={startShuffle}
+                                            aria-label="Send question and begin"
+                                            className={`group h-9 w-9 ${
+                                                userQuestion.trim()
+                                                    ? 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700'
+                                                    : 'bg-indigo-500/75 text-white border-transparent shadow-none hover:bg-indigo-600'
+                                            }`}
+                                        >
+                                            <SendHorizontal size={14} strokeWidth={1.8} className="translate-x-[0.5px] transition-transform duration-300 group-hover:translate-x-[2px]" />
+                                        </Button>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -669,15 +938,7 @@ export default function TarotApp() {
             {/* ================= 洗牌提示 ================= */}
             {phase === 'shuffle' && (
                 <div className="fixed inset-x-0 bottom-24 z-30 text-center pointer-events-none">
-                    {/*
-                     * animate-pulse 换成流光（B2）。
-                     *
-                     * pulse 只是在明暗之间呼吸，传达的是"这里有个东西"；
-                     * 流光有方向、有周期，传达的是"正在往前走"。
-                     * 等待的感知时长因此更短 —— 这是两者唯一的实质区别，
-                     * 所以只用在"正在等待"的地方，不当装饰。
-                     */}
-                    <TextShimmer className="text-tiny tracking-[0.45em] text-slate-400 uppercase">
+                    <TextShimmer className="text-tiny tracking-[0.45em] text-slate-500 uppercase">
                         Shuffling
                     </TextShimmer>
                 </div>
@@ -685,319 +946,326 @@ export default function TarotApp() {
 
             {/* ================= 阶段三 UI：选牌阵 ================= */}
             {phase === 'spread' && (
-                <>
-                    <div className="fixed inset-x-0 bottom-0 z-30 pb-7 pt-20 bg-gradient-to-t from-canvas via-canvas/92 to-transparent">
-                        <div className="flex flex-col items-center gap-5 px-4">
-                            {/*
-                             * 高亮块滑过去，而不是"旧项灭、新项亮"。
-                             *
-                             * 原来选中项靠自己换底色 + 边框 + 阴影来表达，
-                             * 三项同时跳变，读起来是"这里重建了一次"；
-                             * 高亮块滑过去读起来是"同一个东西移动到了这里"，
-                             * 后者才是更高级的那一种（也解释了为什么
-                             * Animate UI 专门为这个模式做了一个组件）。
-                             *
-                             * 父容器 relative 是高亮块定位的前提。
-                             */}
-                            <div
-                                className="relative flex flex-wrap justify-center gap-2"
-                                style={spreadSlots}
-                                onMouseLeave={() => setSpreadHover(null)}
-                            >
-                                <Highlight
-                                    groupId="spread-picker"
-                                    activeIndex={SPREADS.findIndex((s) => s.id === spread.id)}
-                                    hoverIndex={spreadHover}
-                                    className="bg-white border border-indigo-200 shadow-[0_10px_26px_-12px_rgba(99,102,241,0.5)]"
-                                />
-                                {SPREADS.map((s, i) => {
-                                    const active = s.id === spread.id;
-                                    const Icon = s.icon;
-                                    return (
-                                        <button
-                                            key={s.id}
-                                            ref={setSpreadNode(i)}
-                                            onClick={() => changeSpread(s)}
-                                            onMouseEnter={() => setSpreadHover(i)}
-                                            /*
-                                             * 高亮块在底下，条目自己不再换底色/边框 ——
-                                             * 只保留文字与图标的颜色变化，否则两层
-                                             * 背景会叠在一起，边缘出现双线。
-                                             */
-                                            className={`relative z-10 flex items-center gap-2 rounded-full px-4 py-2.5 text-xs-plus border transition-colors duration-300 active:scale-95 ${
-                                                active || spreadHover === i
-                                                    ? 'border-transparent text-indigo-700'
-                                                    : 'border-transparent text-slate-500 hover:text-slate-700'
-                                            }`}
-                                        >
-                                            <Icon size={14} strokeWidth={1.6} className={active ? 'text-indigo-500' : 'text-slate-400'} />
-                                            <span className="tracking-wide">{s.name}</span>
-                                            <span className={`text-micro ${active ? 'text-indigo-400' : 'text-slate-400'}`}>{s.cardCount}</span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-
-                            <button
-                                onClick={startPicking}
-                                className="px-11 py-3.5 rounded-full bg-slate-800 text-white text-xs-plus tracking-[0.32em] hover:bg-indigo-600 transition-all duration-500 active:scale-95 shadow-[0_16px_40px_-16px_rgba(30,41,59,0.6)]"
-                            >
-                                CONFIRM SPREAD
-                            </button>
+                <div className="fixed inset-x-0 bottom-0 z-30 pb-7 pt-20 bg-gradient-to-t from-canvas via-canvas/92 to-transparent">
+                    <div className="flex flex-col items-center gap-4 px-4">
+                        <div
+                            className="flex flex-wrap justify-center gap-1.5 max-w-3xl"
+                            onMouseLeave={() => setSpreadHoverId(null)}
+                        >
+                            {SPREADS.map((s) => {
+                                const active = s.id === spread.id;
+                                const highlighted = (spreadHoverId ?? spread.id) === s.id;
+                                const Icon = s.icon;
+                                return (
+                                    <button
+                                        key={s.id}
+                                        type="button"
+                                        aria-pressed={active}
+                                        onClick={() => changeSpread(s)}
+                                        onMouseEnter={() => setSpreadHoverId(s.id)}
+                                        className={`relative flex items-center gap-2 rounded-full px-4 py-2 text-xs-plus transition-colors duration-300 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 ${
+                                            highlighted
+                                                ? 'text-indigo-700'
+                                                : 'text-slate-600 hover:text-slate-800'
+                                        }`}
+                                    >
+                                        {highlighted && (
+                                            <motion.span
+                                                layoutId="spread-active-pill"
+                                                transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                                                className="absolute inset-0 rounded-full bg-white border border-indigo-200/85 shadow-[0_10px_26px_-12px_rgba(99,102,241,0.5)]"
+                                            />
+                                        )}
+                                        <Icon
+                                            size={14}
+                                            strokeWidth={1.6}
+                                            className={`relative z-10 transition-colors duration-300 ${highlighted ? 'text-indigo-500' : 'text-slate-400'}`}
+                                        />
+                                        <span className="relative z-10 tracking-wide">{s.name}</span>
+                                    </button>
+                                );
+                            })}
                         </div>
+
+                        <Button
+                            size="lg"
+                            onClick={startPicking}
+                            className="px-11 tracking-[0.28em] text-[11px] uppercase"
+                        >
+                            Confirm Spread
+                        </Button>
                     </div>
-                </>
+                </div>
             )}
 
-            {/* ================= 阶段四 UI：展开选牌 ================= */}
-            {/*
-             * 这里原来有一行 "Draw 5 cards / Picked 4 / 5"。
-             *
-             * 删掉之后，选牌阶段屏幕上方是空的 —— 空位布局因此不再需要
-             * 躲开一行标题，上边界改由牌堆上沿和舞台顶部共同决定。
-             */}
-
-            {/*
-             * 阶段五 UI：解读
-             *
-             * 用一个立即执行的箭头函数，是为了在 JSX 里先算出 ReadingPanel
-             * 再决定把它放进抽屉还是固定栏 —— 面板本体只写一份，
-             * 手机与桌面共用，避免两边各维护一套而慢慢长歪。
-             */}
+            {/* ================= 阶段五 UI：解读 ================= */}
             {phase === 'reading' && (() => {
+                const activeIdx = currentReading ?? 0;
+
                 const ReadingPanel = (
-                    /*
-                     * vt-reading-panel 给它一个 view-transition-name，
-                     * 相位切到 reading 时浏览器就会拿新旧快照给它补一段入场。
-                     * 名字必须全局唯一，所以只挂在这一处（手机与桌面共用
-                     * 同一个元素，不会同时出现两份）。
-                     */
-                    /*
-                     * 手机端是 h-[62vh] 而不是 max-h-[46vh]。
-                     *
-                     * max-h 只封顶不撑高 —— 面板缩到内容的最小高度，
-                     * 而"标题 70px + 概览条 36px"恰好把 46vh 吃满，
-                     * 剩下正文滚动区的实高是 0：实测 panel.h=112、
-                     * scroller.clientHeight=0，正文一个字都看不到。
-                     *
-                     * 改成固定高度之后，flex-1 + min-h-0 才有意义 ——
-                     * 中间那块会真的分到剩余空间并自己滚。
-                     *
-                     * 62vh 而不是 46vh：叙事是五段长文，46vh 一屏只放得下
-                     * 一段半，读起来要不停滚。62vh 留住了牌阵的上半部分，
-                     * 又给正文足够的高度。
-                     */
-                    <div className={`vt-reading-panel bg-white/95 backdrop-blur-xl border border-white shadow-[0_24px_70px_-30px_rgba(15,23,42,0.3)] flex flex-col ${vp.mobile ? 'h-[62vh] rounded-t-3xl rounded-b-none p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]' : 'h-[600px] rounded-3xl p-7'}`}>
+                    <div
+                        className={`vt-reading-panel bg-white/92 backdrop-blur-2xl border border-white shadow-[0_24px_70px_-30px_rgba(15,23,42,0.3)] flex flex-col ${
+                            vp.mobile
+                                ? 'h-[66dvh] rounded-t-3xl rounded-b-none p-5 pb-[max(1.1rem,env(safe-area-inset-bottom))]'
+                                : 'h-[620px] rounded-3xl p-6'
+                        }`}
+                    >
+                        {/* 顶部双标签 + 移动端一键收起按钮 */}
+                        <div className="shrink-0 space-y-2.5 pb-3.5">
+                            <div className="flex items-center gap-2">
+                                <Tabs
+                                    value={showAiModal ? 'overview' : 'card'}
+                                    onValueChange={(v: string) => setShowAiModal(v === 'overview')}
+                                    className="flex-1"
+                                >
+                                    <TabsList className="w-full">
+                                        <TabsTrigger value="card">Card</TabsTrigger>
+                                        <TabsTrigger value="overview">Overview</TabsTrigger>
+                                    </TabsList>
+                                </Tabs>
+
+                                {vp.mobile && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setMobileSheetOpen(false)}
+                                        aria-label="Hide reading drawer and view spread"
+                                        className="shrink-0 h-8 w-8 flex items-center justify-center rounded-full border border-slate-200/70 bg-canvas/85 text-slate-500 hover:text-indigo-600 hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60"
+                                    >
+                                        <ChevronDown size={15} />
+                                    </button>
+                                )}
+                            </div>
+
+                            {userQuestion.trim() && (
+                                <p className="px-1 text-center font-serif text-xs text-slate-600 italic line-clamp-2">
+                                    “{userQuestion.trim()}”
+                                </p>
+                            )}
+                        </div>
+
+                        <Separator />
+
                         {!showAiModal ? (
                             <div className="flex-1 flex flex-col min-h-0">
-                                <div className="text-center pb-4 border-b border-slate-100">
-                                    <h3 className="font-serif text-base md:text-lg text-slate-800 tracking-wide font-medium">INSIGHT</h3>
-                                    <p className="text-micro text-slate-400 mt-1 uppercase tracking-[0.2em]">Mystic Interpretation</p>
-                                </div>
-
                                 <div className="flex-1 overflow-y-auto custom-scrollbar min-h-0">
                                     <div className="min-h-full flex flex-col justify-center py-4">
-                                        {activeReading ? (
+                                        {activeReading && currentReading !== null ? (
                                             <div className="animate-fade-in flex flex-col items-center text-center">
-                                                <div className="text-tiny text-indigo-400 uppercase tracking-[0.3em] font-bold mb-3">
-                                                    {spread.positions[currentReading!]?.name}
-                                                </div>
-                                                <h2 className="text-xl md:text-2xl font-serif text-slate-800 font-medium mb-2">
+                                                <Badge variant="outline" className="mb-3 border-indigo-200/80 text-indigo-600 bg-indigo-50/40">
+                                                    {spread.positions[currentReading]?.name ?? `Card ${currentReading + 1}`}
+                                                </Badge>
+                                                <h2 className="text-xl md:text-2xl font-serif text-slate-900 font-medium mb-2.5">
                                                     {activeReading.name}
                                                 </h2>
-                                                <div className={`px-3 py-1 rounded-full text-micro uppercase tracking-widest font-medium mb-5 ${activeReading.isReversed ? 'bg-rose-50 text-rose-500' : 'bg-emerald-50 text-emerald-600'}`}>
-                                                    {activeReading.isReversed ? 'Reversed' : 'Upright'}
+                                                <div className="flex items-center gap-1.5 mb-4">
+                                                    <Badge variant={activeReading.isReversed ? 'reversed' : 'upright'}>
+                                                        {activeReading.isReversed ? 'Reversed' : 'Upright'}
+                                                    </Badge>
+                                                    <Badge variant="secondary">
+                                                        {activeReading.element}
+                                                    </Badge>
                                                 </div>
-                                                <div className="w-10 h-[1px] bg-slate-200 mb-5" />
-                                                <p className="text-sm text-slate-600 leading-relaxed font-light italic max-w-[16rem]">
-                                                    "{activeReading.isReversed ? activeReading.reversed : activeReading.upright}"
+                                                <Separator className="w-10 mb-4" />
+                                                <p className="text-[14.5px] text-slate-600 leading-[1.85] font-light italic max-w-[18rem]">
+                                                    “{activeReading.isReversed ? activeReading.reversed : activeReading.upright}”
                                                 </p>
                                             </div>
                                         ) : (
-                                            <div className="flex flex-col items-center justify-center gap-3 text-slate-300 py-10">
+                                            <div className="flex flex-col items-center justify-center gap-3 text-slate-500 py-10">
                                                 <Eye size={18} strokeWidth={1.2} />
-                                                <p className="text-xs-plus tracking-wide">Tap a card to read it</p>
+                                                <p className="text-xs tracking-wide">Tap a card to read it</p>
                                             </div>
                                         )}
                                     </div>
                                 </div>
 
-                                <button
-                                    onClick={handleActionClick}
-                                    disabled={chosen.length < spread.cardCount}
-                                    className="w-full py-3 rounded-xl flex items-center justify-center gap-2.5 border transition-all duration-500 active:scale-95 bg-slate-800 text-white hover:bg-indigo-600 border-transparent shadow-[0_14px_34px_-18px_rgba(30,41,59,0.7)] disabled:bg-slate-50 disabled:text-slate-300 disabled:border-slate-100 disabled:shadow-none"
-                                >
-                                    {isAiLoading ? <Loader2 className="animate-spin" size={15} /> : <Sparkles size={15} />}
-                                    <span className="text-tiny tracking-[0.22em] font-bold">
-                                        {isAiLoading ? 'CONNECTING...' : aiReading ? 'READ AGAIN' : aiError ? 'TRY AGAIN' : 'REVEAL PROPHECY'}
-                                    </span>
-                                </button>
+                                {/* 便捷切牌导航（上一张 / i+1 / N / 下一张），移动端单手轻松翻阅全阵 */}
+                                {chosen.length > 1 && (
+                                    <div className="shrink-0 flex items-center justify-between gap-2 pt-2 pb-1.5">
+                                        <button
+                                            type="button"
+                                            disabled={activeIdx <= 0}
+                                            onClick={() => selectAdjacentCard(-1)}
+                                            aria-label="Previous card"
+                                            className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs-plus text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-600 disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60"
+                                        >
+                                            <ChevronLeft size={14} />
+                                            <span>Prev</span>
+                                        </button>
+
+                                        <span className="text-tiny font-medium tracking-[0.2em] text-slate-500 tabular-nums">
+                                            {activeIdx + 1} / {chosen.length}
+                                        </span>
+
+                                        <button
+                                            type="button"
+                                            disabled={activeIdx >= chosen.length - 1}
+                                            onClick={() => selectAdjacentCard(1)}
+                                            aria-label="Next card"
+                                            className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs-plus text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-600 disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60"
+                                        >
+                                            <span>Next</span>
+                                            <ChevronRight size={14} />
+                                        </button>
+                                    </div>
+                                )}
                             </div>
                         ) : (
-                            <div className="flex-1 flex flex-col min-h-0 animate-fade-in">
-                                <div className="flex justify-between items-center pb-4 border-b border-slate-100">
-                                    <span className="text-tiny font-serif text-indigo-600 tracking-[0.2em] uppercase font-bold">The Prophecy</span>
-                                    <button
-                                        onClick={() => setShowAiModal(false)}
-                                        aria-label="Back to the cards"
-                                        className="text-slate-400 hover:text-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 rounded"
-                                    >
-                                        <Minimize2 size={17} />
-                                    </button>
-                                </div>
-
-                                {/*
-                                 * 概览条
-                                 *
-                                 * 五个点，绿正红逆，点哪段跳哪段。
-                                 *
-                                 * 这里刻意不写位置名 —— 面板 460px 宽，五个名字
-                                 * 每个只剩 80px，"Foundation" 这种词会折行，
-                                 * 整条变成两行高矮不齐的标签。位置名在每段自己的
-                                 * 标题里已经有了，这里只需要"现在在第几个"。
-                                 */}
-                                <div className="flex gap-1.5 pt-3 pb-2.5 border-b border-slate-100/70 shrink-0">
-                                    {chosen.map((card, i) => (
-                                        <button
-                                            key={card.uuid}
-                                            onClick={() => setCurrentReading(i)}
-                                            aria-label={`Jump to ${spread.positions[i]?.name ?? `card ${i + 1}`}`}
-                                            className={`flex-1 flex flex-col items-center gap-1.5 pb-1.5 border-b-2 transition-colors duration-300 focus-visible:outline-none ${
-                                                currentReading === i
-                                                    ? 'border-indigo-400'
-                                                    : 'border-transparent hover:border-slate-200'
-                                            }`}
-                                        >
-                                            <span
-                                                className={`w-[5px] h-[5px] rounded-full ${card.isReversed ? 'bg-rose-400' : 'bg-emerald-400'}`}
-                                            />
-                                        </button>
-                                    ))}
-                                </div>
-
-                                <div className="flex-1 relative min-h-0">
-                                    {isAiLoading && (
-                                        <div className="absolute inset-0 z-50 flex items-center justify-center bg-white/70 backdrop-blur-sm">
-                                            <SakuraMagicCircle />
-                                        </div>
-                                    )}
-                                    <div className={`absolute inset-0 overflow-y-auto custom-scrollbar pr-2 -mr-2 ${isAiLoading ? 'opacity-0' : 'opacity-100'}`}>
-                                        {/*
-                                         * 滚动叙事：每张牌一段，段间有竖线串起来。
-                                         *
-                                         * 为什么是"叙事"而不是"五块卡片"：
-                                         * 这个牌阵的意义在于五张牌连起来讲一件事
-                                         * （prompt 第 4 条也这么要求模型）。
-                                         * 五张各自独立的卡片会读成五条互不相干的批注，
-                                         * 一条线串下来才读得成一个故事。
-                                         */}
-                                        <div className="pt-4" data-reading>
-                                            {chosen.map((card, i) => {
-                                                const segment = readingSegments[i];
-                                                const isLast = i === chosen.length - 1;
-                                                const Icon = card.icon;
-                                                const active = currentReading === i;
-
-                                                return (
-                                                    <div key={card.uuid} className="flex gap-3">
-                                                        {/*
-                                                         * 左侧轨道：缩略牌 + 竖线。
-                                                         *
-                                                         * 缩略牌是这张牌在本段里的"锚"，
-                                                         * 让读者不用回头核对上面那张牌
-                                                         * 是哪个位置 —— 位置名就在它右边。
-                                                         */}
-                                                        <div className="flex flex-col items-center shrink-0">
-                                                            <button
-                                                                onClick={() => setCurrentReading(i)}
-                                                                aria-label={`Read ${card.name}`}
-                                                                className={`w-[26px] h-[40px] rounded-[4px] bg-paper border flex items-center justify-center transition-all duration-300 focus-visible:outline-none ${
-                                                                    active
-                                                                        ? 'border-indigo-300 ring-2 ring-indigo-300/40'
-                                                                        : 'border-hairline/80 hover:border-indigo-200'
-                                                                }`}
-                                                            >
-                                                                <Icon
-                                                                    size={13}
-                                                                    strokeWidth={1.4}
-                                                                    className={
-                                                                        card.isReversed
-                                                                            ? 'text-rose-400/70 -rotate-180'
-                                                                            : 'text-indigo-400/70'
-                                                                    }
-                                                                />
-                                                            </button>
-                                                            {!isLast && <div className="w-px flex-1 bg-slate-100 mt-1.5" />}
-                                                        </div>
-
-                                                        <div className="flex-1 min-w-0 pb-4">
-                                                            <div className={`text-micro uppercase tracking-[0.22em] font-bold mb-0.5 transition-colors duration-300 ${active ? 'text-indigo-500' : 'text-indigo-300'}`}>
+                            <div className="flex-1 overflow-y-auto custom-scrollbar min-h-0 pr-1.5 -mr-1.5 animate-fade-in">
+                                <div className="py-4 space-y-4">
+                                    <div className="space-y-3.5">
+                                        {chosen.map((card, i) => {
+                                            const active = currentReading === i;
+                                            return (
+                                                <button
+                                                    key={card.uuid}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setCurrentReading(i);
+                                                        if (vp.mobile) setShowAiModal(false);
+                                                    }}
+                                                    className={`w-full text-left pl-3 py-0.5 border-l-2 transition-colors duration-200 focus-visible:outline-none ${
+                                                        active
+                                                            ? 'border-indigo-500'
+                                                            : 'border-slate-200/80 hover:border-slate-300'
+                                                    }`}
+                                                >
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <div className="flex items-baseline gap-2 min-w-0">
+                                                            <span className={`text-[10px] uppercase tracking-[0.18em] font-semibold shrink-0 transition-colors ${active ? 'text-indigo-600' : 'text-slate-500'}`}>
                                                                 {spread.positions[i]?.name ?? `Card ${i + 1}`}
-                                                            </div>
-                                                            <div className="flex items-baseline gap-2 mb-1">
-                                                                <span className="font-serif text-[12.5px] text-slate-800">
-                                                                    {card.name}
-                                                                </span>
-                                                                <span
-                                                                    className={`text-[7.5px] uppercase tracking-[0.12em] ${card.isReversed ? 'text-rose-500' : 'text-emerald-600'}`}
-                                                                >
-                                                                    {card.isReversed ? 'Reversed' : 'Upright'}
-                                                                </span>
-                                                            </div>
-
-                                                            {/* 缺段不硬填：模型少写一段时这里是"待解读"，而不是空一块 */}
-                                                            {segment ? (
-                                                                <p className="text-mini leading-[1.8] text-slate-600 font-light">
-                                                                    <TextReveal stagger={0.02}>{segment}</TextReveal>
-                                                                </p>
-                                                            ) : (
-                                                                <p className="text-mini leading-[1.8] text-slate-300 font-light">
-                                                                    No reading for this position.
-                                                                </p>
-                                                            )}
+                                                            </span>
+                                                            <span className="font-serif text-[14.5px] text-slate-900 truncate">
+                                                                {card.name}
+                                                            </span>
                                                         </div>
+                                                        {card.isReversed && (
+                                                            <Badge variant="reversed" className="px-1.5 py-0 text-[8.5px]">
+                                                                Rev
+                                                            </Badge>
+                                                        )}
                                                     </div>
-                                                );
-                                            })}
-
-                                            {/*
-                                             * 封印：整个流程的转折点。
-                                             *
-                                             * 只在五段都到齐之后出现 —— 还有段落没来时
-                                             * 按下去，模型总结的是一份被截断的材料。
-                                             */}
-                                            {!isAiLoading && (
-                                                <SealButton
-                                                    hint="The five, held together"
-                                                    loading={isWholeLoading}
-                                                    onClick={requestWhole}
-                                                />
-                                            )}
-                                        </div>
+                                                    <p className="text-[13px] leading-[1.7] text-slate-600 font-light italic mt-0.5">
+                                                        “{card.isReversed ? card.reversed : card.upright}”
+                                                    </p>
+                                                </button>
+                                            );
+                                        })}
                                     </div>
+
+                                    {localOverviewNote && (
+                                        <>
+                                            <Separator />
+                                            <div className="space-y-3">
+                                                <p className="text-[13.5px] leading-[1.85] text-slate-600 font-light">
+                                                    {localOverviewNote}
+                                                </p>
+                                                {localStatsSummary.length > 0 && (
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        {localStatsSummary.map((part) => (
+                                                            <Badge key={part} variant="secondary" className="text-[9.5px] px-2.5 py-0.5 font-normal">
+                                                                {part}
+                                                            </Badge>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </>
+                                    )}
                                 </div>
                             </div>
                         )}
+
+                        {/* 底部常驻小魔法阵封印 + 移动端快捷新占卜入口 */}
+                        <div className="pt-2.5 border-t border-slate-100/90 shrink-0">
+                            <SealButton
+                                compact
+                                label={
+                                    isAiLoading || isWholeLoading
+                                        ? 'Divining…'
+                                        : wholeReading || aiReading
+                                          ? 'Open Full Prophecy'
+                                          : 'Reveal Full Prophecy'
+                                }
+                                hint={
+                                    aiError && !aiReading
+                                        ? 'Previous attempt failed · Tap to retry'
+                                        : savedKey
+                                          ? 'Custom API · Immersive reading'
+                                          : proxyEndpoint
+                                            ? 'Immersive full-screen reading'
+                                            : 'Connect API key'
+                                }
+                                loading={isAiLoading && !aiReading.trim()}
+                                onClick={handleSealClick}
+                            />
+
+                            {vp.mobile && (
+                                <div className="mt-1 flex justify-center">
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={resetGame}
+                                        className="h-7 px-3 text-mini text-slate-500 hover:text-indigo-600"
+                                    >
+                                        <RotateCcw size={12} />
+                                        <span>New Reading</span>
+                                    </Button>
+                                </div>
+                            )}
+                        </div>
                     </div>
                 );
 
-                /*
-                 * 手机：抽屉。桌面：右侧固定栏，保持原样。
-                 *
-                 * 两者的差异只有"从哪进来"：抽屉自下而上滑入并允许点遮罩关闭，
-                 * 固定栏就在那儿。面板本身是同一个 React 元素，不复制两份。
-                 *
-                 * 为什么手机端可以做成模态：进入 reading 阶段时牌已经全部抽完，
-                 * 牌阵也已经放大翻开了，用户接下来要做的事就是读牌义、换一张读、
-                 * 或点 REVEAL PROPHECY —— 都在面板里面，没有"必须点到底下的牌"
-                 * 这个动作。所以锁住背景是安全的，还顺带拿到了滚动锁与焦点陷阱。
-                 */
                 return vp.mobile ? (
-                    <BottomSheet open onOpenChange={(open) => { if (!open) setShowAiModal(false); }}>
-                        <BottomSheetContent aria-describedby={undefined}>
-                            {ReadingPanel}
-                        </BottomSheetContent>
-                    </BottomSheet>
+                    <>
+                        {/* 移动端受控抽屉：打开全屏神谕/Key/历史弹窗时自动让出焦点层，绝不锁死 UI */}
+                        <BottomSheet
+                            open={
+                                mobileSheetOpen &&
+                                !showWhole &&
+                                !showKeyModal &&
+                                !showHistoryModal
+                            }
+                            onOpenChange={setMobileSheetOpen}
+                        >
+                            <BottomSheetContent aria-describedby={undefined}>
+                                <BottomSheetTitle className="sr-only">
+                                    {spread.name} Reading
+                                </BottomSheetTitle>
+                                {ReadingPanel}
+                            </BottomSheetContent>
+                        </BottomSheet>
+
+                        {/* 抽屉收起态：底部精致悬浮触发胶囊，舞台卡牌与顶栏完全无遮挡 */}
+                        {!mobileSheetOpen && !showWhole && (
+                            <div className="fixed inset-x-0 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-30 flex items-center justify-center gap-2.5 px-4 pointer-events-none animate-fade-in-up">
+                                <button
+                                    type="button"
+                                    onClick={() => setMobileSheetOpen(true)}
+                                    className="pointer-events-auto inline-flex items-center gap-2.5 rounded-full border border-white/95 bg-white/92 backdrop-blur-xl px-5 py-2.5 text-indigo-700 shadow-[0_14px_34px_-14px_rgba(30,41,59,0.38)] transition-all duration-300 hover:bg-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/70"
+                                >
+                                    <ChevronUp size={15} strokeWidth={1.8} className="text-indigo-500" />
+                                    <span className="tracking-[0.14em] uppercase text-[11px] font-semibold">
+                                        Read Spread
+                                    </span>
+                                    {activeReading && currentReading !== null && (
+                                        <span className="text-[11px] font-serif text-slate-500 border-l border-slate-200/80 pl-2.5 max-w-[130px] truncate">
+                                            {currentReading + 1}/{chosen.length} · {activeReading.name}
+                                        </span>
+                                    )}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={resetGame}
+                                    aria-label="Start new reading"
+                                    className="pointer-events-auto h-10 w-10 flex items-center justify-center rounded-full border border-white/95 bg-white/88 backdrop-blur-xl text-slate-600 shadow-[0_14px_34px_-14px_rgba(30,41,59,0.32)] transition-all duration-300 hover:text-indigo-600 hover:bg-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/70"
+                                >
+                                    <RotateCcw size={15} strokeWidth={1.7} />
+                                </button>
+                            </div>
+                        )}
+                    </>
                 ) : (
                     <div className="fixed z-30 right-0 top-0 bottom-0 w-[408px] p-6 flex flex-col justify-center">
                         {ReadingPanel}
@@ -1005,42 +1273,37 @@ export default function TarotApp() {
                 );
             })()}
 
-            {/* ================= 弹窗 ================= */}
-            {/*
-             * API Key
-             *
-             * showClose={false}：原设计里这个弹窗没有右上角关闭按钮 ——
-             * 关掉它的方式是点遮罩、按 ESC，或存完自动关。给一个 X 会改变
-             * 版面，A 阶段不做视觉改动，所以保留原样，只补上行为。
-             */}
-            <Dialog open={showKeyModal} onOpenChange={(open) => { if (!open) closeKeyModal(); }}>
-                <DialogContent showClose={false} className="max-w-sm p-7">
-                    <div className="flex flex-col items-center text-center mb-6">
+            {/* ================= API 网关与密钥弹窗（同源代理 + BYOK 自定义端点/模型） ================= */}
+            <Dialog open={showKeyModal} onOpenChange={(open: boolean) => { if (!open) closeKeyModal(); }}>
+                <DialogContent showClose={true} className="max-w-sm p-7 max-h-[90dvh] overflow-y-auto custom-scrollbar">
+                    <div className="flex flex-col items-center text-center mb-5">
                         <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-500 flex items-center justify-center mb-4">
                             <KeyRound size={20} strokeWidth={1.5} />
                         </div>
-                        <DialogTitle className="text-base">DEEPSEEK API</DialogTitle>
-                        <DialogDescription className="mt-3">
-                            Your own key, your own account — the reading is billed to you.
+                        <DialogTitle className="text-base">AI GATEWAY</DialogTitle>
+                        <DialogDescription className="mt-2.5">
+                            Connect your own OpenAI-compatible API key (DeepSeek, New API, etc.).
                             <br />
-                            It is kept in this browser only.
+                            Stored locally in this browser only.
                         </DialogDescription>
                     </div>
 
+                    {!savedKey && proxyEndpoint && (
+                        <div className="mb-4 rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2 text-center text-tiny text-slate-600">
+                            Site gateway enabled ({proxyEndpoint}). Add your own key below to override.
+                        </div>
+                    )}
+
                     {savedKey && (
-                        <div className="mb-4 flex items-center justify-between gap-2 bg-indigo-50/60 border border-indigo-100/60 rounded-xl px-3 py-2">
-                            <span className="flex items-center gap-1.5 text-xs-plus text-indigo-600 font-medium">
+                        <div className="mb-4 flex items-center justify-between gap-2 bg-indigo-50/70 border border-indigo-100/70 rounded-xl px-3 py-2">
+                            <span className="flex items-center gap-1.5 text-xs-plus text-indigo-700 font-medium">
                                 <Check size={12} /> Saved {maskApiKey(savedKey)}
                             </span>
-                            {/*
-                             * 原来用 title="Remove the key"（原生提示）。改成
-                             * aria-label：这里的动作是明确的"删除"，屏幕阅读器
-                             * 需要的是一个名字，而不是一个悬停提示。
-                             */}
                             <button
+                                type="button"
                                 onClick={handleClearKey}
                                 aria-label="Remove the saved key"
-                                className="text-slate-400 hover:text-rose-500 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300/60 rounded"
+                                className="text-slate-500 hover:text-rose-500 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300/60 rounded"
                             >
                                 <Trash2 size={13} />
                             </button>
@@ -1052,49 +1315,261 @@ export default function TarotApp() {
                         value={keyInput}
                         onChange={(e) => { setKeyInput(e.target.value); setKeyError(''); }}
                         onKeyDown={(e) => { if (e.key === 'Enter') handleSaveKey(); }}
-                        placeholder={savedKey ? 'Paste a new key to replace it' : 'sk-...'}
+                        placeholder={savedKey ? 'Paste a new key to replace it' : 'Paste API key (e.g. sk-...)'}
                         autoComplete="off"
                         spellCheck={false}
-                        aria-label="DeepSeek API key"
+                        aria-label="API key"
                         aria-invalid={Boolean(keyError)}
-                        className="w-full bg-slate-50 border border-slate-100 focus:border-indigo-200 focus:bg-white rounded-xl px-4 py-3 text-xs text-slate-700 placeholder:text-slate-300 outline-none transition-all font-mono"
+                        className="w-full bg-slate-50 border border-slate-200/70 focus:border-indigo-300 focus:bg-white rounded-xl px-4 py-3 text-xs text-slate-700 placeholder:text-slate-400 outline-none transition-all font-mono"
                     />
+
+                    {/* 高级设置：自定义 Endpoint 与 Model */}
+                    <div className="mt-3">
+                        <button
+                            type="button"
+                            onClick={() => setShowAdvancedApi((v) => !v)}
+                            className="inline-flex items-center gap-1.5 text-tiny text-slate-500 hover:text-indigo-600 transition-colors"
+                        >
+                            <SlidersHorizontal size={11} />
+                            <span>{showAdvancedApi ? 'Hide custom endpoint & model' : 'Custom endpoint & model'}</span>
+                        </button>
+
+                        {showAdvancedApi && (
+                            <div className="mt-2.5 space-y-2.5 rounded-xl bg-slate-50/80 border border-slate-200/60 p-3">
+                                <div>
+                                    <label
+                                        htmlFor="tarot-endpoint-input"
+                                        className="block text-micro uppercase tracking-[0.16em] text-slate-500 font-medium mb-1"
+                                    >
+                                        Endpoint URL
+                                    </label>
+                                    <input
+                                        id="tarot-endpoint-input"
+                                        type="url"
+                                        value={endpointInput}
+                                        onChange={(e) => { setEndpointInput(e.target.value); setKeyError(''); }}
+                                        placeholder={DEFAULT_DIRECT_ENDPOINT}
+                                        autoComplete="off"
+                                        spellCheck={false}
+                                        className="w-full bg-white border border-slate-200/80 focus:border-indigo-300 rounded-lg px-3 py-2 text-tiny text-slate-700 placeholder:text-slate-400 outline-none font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label
+                                        htmlFor="tarot-model-input"
+                                        className="block text-micro uppercase tracking-[0.16em] text-slate-500 font-medium mb-1"
+                                    >
+                                        Model
+                                    </label>
+                                    <input
+                                        id="tarot-model-input"
+                                        type="text"
+                                        value={modelInput}
+                                        onChange={(e) => { setModelInput(e.target.value); setKeyError(''); }}
+                                        placeholder={defaultModel}
+                                        autoComplete="off"
+                                        spellCheck={false}
+                                        className="w-full bg-white border border-slate-200/80 focus:border-indigo-300 rounded-lg px-3 py-2 text-tiny text-slate-700 placeholder:text-slate-400 outline-none font-mono"
+                                    />
+                                </div>
+                                {(savedEndpoint || savedModel || endpointInput || modelInput) && (
+                                    <div className="flex justify-end">
+                                        <button
+                                            type="button"
+                                            onClick={handleResetAdvanced}
+                                            className="text-micro uppercase tracking-[0.14em] text-slate-500 hover:text-indigo-600"
+                                        >
+                                            Reset to defaults
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
                     {keyError && (
                         <p role="alert" className="mt-2 text-xs-plus text-rose-500">{keyError}</p>
                     )}
 
-                    <button onClick={handleSaveKey} className="w-full mt-4 py-3 rounded-xl bg-slate-800 text-white text-xs-plus tracking-[0.2em] font-bold hover:bg-indigo-600 transition-all active:scale-[0.98]">
-                        SAVE
-                    </button>
+                    <Button onClick={handleSaveKey} className="w-full mt-4 h-10 tracking-[0.22em] text-[11px] font-semibold uppercase">
+                        Save
+                    </Button>
 
-                    <p className="mt-4 text-center text-tiny text-slate-300 leading-relaxed">
-                        No key yet? Get one at platform.deepseek.com
-                    </p>
+                    <div className="mt-5 pt-4 border-t border-slate-100">
+                        <div className="flex items-center justify-between gap-2 mb-2.5">
+                            <span className="text-micro uppercase tracking-[0.2em] text-slate-500 font-semibold">
+                                How to get a key
+                            </span>
+                            <a
+                                href="https://platform.deepseek.com/api_keys"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-tiny text-indigo-600 hover:text-indigo-700 font-medium transition-colors"
+                            >
+                                <span>Open DeepSeek API</span>
+                                <ExternalLink size={11} strokeWidth={1.8} />
+                            </a>
+                        </div>
+                        <ol className="space-y-1 text-tiny text-slate-500 leading-relaxed list-decimal list-inside">
+                            <li>Sign in to DeepSeek (or any OpenAI-compatible gateway)</li>
+                            <li>Create a token under <span className="text-slate-700">API Keys</span></li>
+                            <li>Paste it above; customize endpoint/model if needed</li>
+                        </ol>
+                    </div>
                 </DialogContent>
             </Dialog>
+
+            {/* ================= 占卜历史（完整展示逐张 AI 解读与整体神谕） ================= */}
+            <Sheet open={showHistoryModal} onOpenChange={setShowHistoryModal}>
+                <SheetContent>
+                    <SheetHeader>
+                        <SheetTitle>
+                            {selectedHistory ? selectedHistory.spreadName.toUpperCase() : 'READING ARCHIVE'}
+                        </SheetTitle>
+                        <SheetDescription>
+                            {selectedHistory
+                                ? new Date(selectedHistory.createdAt).toLocaleString()
+                                : 'Saved locally in this browser.'}
+                        </SheetDescription>
+                    </SheetHeader>
+
+                    {selectedHistory ? (
+                        <div className="flex-1 flex flex-col min-h-0">
+                            <div className="flex-1 overflow-y-auto custom-scrollbar px-6 py-5 space-y-4">
+                                {selectedHistory.question && (
+                                    <p className="font-serif text-sm text-slate-700 italic">
+                                        “{selectedHistory.question}”
+                                    </p>
+                                )}
+                                <div className="space-y-2.5">
+                                    {selectedHistory.cards.map((c, idx) => {
+                                        const cardAiText = selectedHistorySegments[idx];
+                                        return (
+                                            <div key={`${c.id}-${idx}`} className="rounded-xl bg-slate-50/90 ring-1 ring-slate-900/[0.05] px-3.5 py-2.5">
+                                                <div className="flex items-center justify-between gap-2 mb-1">
+                                                    <span className="text-micro uppercase tracking-[0.18em] text-indigo-600 font-semibold">
+                                                        {c.position}
+                                                    </span>
+                                                    <Badge variant={c.isReversed ? 'reversed' : 'upright'} className="px-1.5 py-0 text-[8px]">
+                                                        {c.isReversed ? 'Reversed' : 'Upright'}
+                                                    </Badge>
+                                                </div>
+                                                <div className="font-serif text-xs-plus text-slate-900 font-medium">{c.name}</div>
+                                                <p className="text-mini text-slate-500 italic mt-0.5 leading-relaxed">“{c.meaning}”</p>
+                                                {cardAiText && (
+                                                    <p className="mt-2 pt-2 border-t border-slate-200/70 font-serif text-xs-plus leading-relaxed text-slate-700">
+                                                        {cardAiText}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                                {selectedHistory.wholeReading && (
+                                    <>
+                                        <Separator />
+                                        <div>
+                                            <div className="text-micro uppercase tracking-[0.2em] text-indigo-600 font-semibold mb-1.5">
+                                                The Reading · Together
+                                            </div>
+                                            <p className="font-serif text-xs-plus leading-relaxed text-slate-700 whitespace-pre-line">
+                                                {selectedHistory.wholeReading}
+                                            </p>
+                                        </div>
+                                    </>
+                                )}
+                            </div>
+                            <div className="px-6 py-3.5 border-t border-slate-100 flex items-center justify-between shrink-0">
+                                <Button variant="ghost" size="sm" onClick={() => setSelectedHistoryId(null)}>
+                                    ← All readings
+                                </Button>
+                                <Button
+                                    variant="destructive"
+                                    size="sm"
+                                    onClick={() => {
+                                        setHistory(removeHistoryEntry(selectedHistory.id));
+                                        setSelectedHistoryId(null);
+                                    }}
+                                >
+                                    <Trash2 size={12} />
+                                    <span>Delete</span>
+                                </Button>
+                            </div>
+                        </div>
+                    ) : history.length === 0 ? (
+                        <div className="flex-1 flex items-center justify-center px-6 text-center text-xs-plus text-slate-500">
+                            No saved readings yet. Complete a draw to archive it here.
+                        </div>
+                    ) : (
+                        <div className="flex-1 flex flex-col min-h-0">
+                            <div className="flex-1 overflow-y-auto custom-scrollbar px-5 py-4 space-y-2.5">
+                                {history.map((item) => (
+                                    <button
+                                        key={item.id}
+                                        type="button"
+                                        onClick={() => setSelectedHistoryId(item.id)}
+                                        className="w-full text-left rounded-xl bg-slate-50/80 hover:bg-slate-100/80 ring-1 ring-slate-900/[0.05] px-3.5 py-3 transition-colors"
+                                    >
+                                        <div className="flex items-center justify-between gap-2 text-micro uppercase tracking-[0.16em] text-slate-500 mb-1">
+                                            <span className="inline-flex items-center gap-1.5 text-indigo-600 font-semibold">
+                                                <span>{item.spreadName}</span>
+                                                {(item.aiReading || item.wholeReading) && (
+                                                    <Sparkles size={10} className="text-indigo-500" aria-label="Includes AI prophecy" />
+                                                )}
+                                            </span>
+                                            <span>{new Date(item.createdAt).toLocaleDateString()}</span>
+                                        </div>
+                                        <div className="font-serif text-xs-plus text-slate-800 truncate">
+                                            {item.question ? `“${item.question}”` : 'Silent draw'}
+                                        </div>
+                                        <div className="mt-2 flex flex-wrap gap-1">
+                                            {item.cards.map((c, idx) => (
+                                                <Badge
+                                                    key={`${c.id}-${idx}`}
+                                                    variant={c.isReversed ? 'reversed' : 'outline'}
+                                                    className="px-1.5 py-0 text-[8.5px] font-normal tracking-normal normal-case"
+                                                >
+                                                    {c.name}
+                                                </Badge>
+                                            ))}
+                                        </div>
+                                    </button>
+                                ))}
+                            </div>
+                            <div className="px-6 py-3.5 border-t border-slate-100 flex justify-end shrink-0">
+                                <Button variant="destructive" size="sm" onClick={() => setHistory(clearHistory())}>
+                                    Clear all
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+                </SheetContent>
+            </Sheet>
         </div>
 
-        {/*
-         * 整体解读 · 全屏层
-         *
-         * 挂在主容器外面，和 Toaster 同级。
-         *
-         * 放进去是不行的：主容器带 isolation:isolate，那会造出一个新的
-         * 层叠上下文，里面有 z-[60] 也压不住主容器之外的任何东西 ——
-         * 而这一层要盖住的恰恰是主容器里的牌阵与面板。
-         */}
+        {/* 整体解读 · 全屏渐进式神谕剧场 */}
         <WholeReading
             open={showWhole}
             onClose={() => setShowWhole(false)}
-            text={wholeReading}
+            wholeText={wholeReading}
+            perCardSegments={readingSegments}
+            spread={spread}
             cards={chosen}
-            loading={isWholeLoading}
+            question={userQuestion}
+            loading={isAiLoading && !aiReading.trim()}
+            loadingLabel={
+                loadingStage === 'whole'
+                    ? 'Weaving the spread together…'
+                    : 'Reading each card…'
+            }
+            isPerCardStreaming={isAiLoading}
+            isWholeLoading={isWholeLoading}
+            wholeError={wholeError}
+            onRetryWhole={() => {
+                void requestWholeOnly();
+            }}
         />
 
-        {/*
-         * 通知容器。挂在主容器外面：主容器是 overflow-hidden 的且自带 isolation，
-         * toast 只有挂在它外面才不会被裁掉，也不必跟它的层叠上下文纠缠。
-         */}
         <Toaster />
         </>
     );

@@ -63,7 +63,7 @@ const columnMotion = (c: number): number => 1 + (((c * 7) % 5) - 2) * 0.015;
  * 背景是给人静下来提问的地方，它在动（漂移 + 翻面）就够了，
  * 再追着指针跑，注意力会被抢走 —— 一块会呼吸的布，不是一块会被推的板。
  */
-export const DriftWall: React.FC<DriftWallProps> = ({ deck, vp, flipKey }) => {
+export const DriftWall: React.FC<DriftWallProps> = React.memo(({ deck, vp, flipKey }) => {
     const m = useMemo(() => wallMetrics(vp), [vp]);
 
     /* ---------------- 切换牌组：整面墙翻一次面 ---------------- */
@@ -154,6 +154,7 @@ export const DriftWall: React.FC<DriftWallProps> = ({ deck, vp, flipKey }) => {
 
     return (
         <div
+            aria-hidden="true"
             className={`absolute inset-0 overflow-hidden pointer-events-none select-none${
                 flipping ? ' wall-flipping' : ''
             }`}
@@ -247,28 +248,26 @@ export const DriftWall: React.FC<DriftWallProps> = ({ deck, vp, flipKey }) => {
                                                 }
                                             >
                                                 {/*
-                                                 * 两面都真实挂在 DOM 上，背靠背。
-                                                 *
-                                                 * 上面一层放"当前朝上的那面"，下面一层预先
-                                                 * rotateY(180deg) 放另一面。转到 90° 时
-                                                 * backface-visibility 自动换掉朝向观众的那层，
-                                                 * 全程不需要 JS 插手，也就没有"空一段"的可能。
+                                                 * 仅在 flipping 期间挂载背面 DOM，静止漂移时减半节点与重绘开销；
+                                                 * 背景漂移牌同时关闭高耗 3px PAPER_GRAIN 渐变。
                                                  */}
                                                 <div className="card-3d">
                                                     <div className="card-face">
                                                         {cell.faceUp !== invert ? (
-                                                            <CardFront card={cell.card} isReversed={false} />
+                                                            <CardFront card={cell.card} isReversed={false} grain={false} />
                                                         ) : (
-                                                            <CardBack />
+                                                            <CardBack grain={false} />
                                                         )}
                                                     </div>
-                                                    <div className="card-face card-face-back">
-                                                        {cell.faceUp !== invert ? (
-                                                            <CardBack />
-                                                        ) : (
-                                                            <CardFront card={cell.card} isReversed={false} />
-                                                        )}
-                                                    </div>
+                                                    {flipping && (
+                                                        <div className="card-face card-face-back">
+                                                            {cell.faceUp !== invert ? (
+                                                                <CardBack grain={false} />
+                                                            ) : (
+                                                                <CardFront card={cell.card} isReversed={false} grain={false} />
+                                                            )}
+                                                        </div>
+                                                    )}
                                                 </div>
                                             </div>
                                         </div>
@@ -281,4 +280,5 @@ export const DriftWall: React.FC<DriftWallProps> = ({ deck, vp, flipKey }) => {
             </div>
         </div>
     );
-};
+});
+DriftWall.displayName = 'DriftWall';

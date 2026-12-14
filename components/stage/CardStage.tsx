@@ -1,14 +1,15 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { cn } from '@/lib/utils';
 import { STAGE_SPRING, type StageSpring } from '@/lib/motion';
 import { useTilt } from '@/lib/tilt';
-import { CardInstance, Spread } from '../../types';
+import type { CardInstance, Spread } from '../../types';
 import {
     CARD_H,
     CARD_W,
     Pose,
     Vp,
+    fanMetrics,
     fanPose,
     placedPose,
     rand,
@@ -46,22 +47,12 @@ interface CardStageProps {
     shiftX?: number;
     /** 整体垂直位移（移动端 reading 阶段给底部抽屉让位） */
     shiftY?: number;
-    /**
-     * 选牌阶段牌阵空位的上边界（屏幕 y）
-     *
-     * 由 App 传入顶栏下沿的实测位置。空位布局要躲开顶栏，但又不能写死一个
-     * 数字 —— 顶栏高度、移动端断点都会让它变。测出来传进来最稳。
-     */
+    /** 选牌阶段牌阵空位的上边界（屏幕 y） */
     slotTopBound?: number;
+    /** 解读阶段当前选中的牌 uuid，用于在舞台上高亮对应牌面与牌位 */
+    selectedUuid?: string | null;
 }
 
-/**
- * 各阶段的手感：洗牌有力、成阵稳、展开轻快。
- *
- * 参数本身搬到了 lib/motion.ts —— 之前它们写在这个文件中间，
- * 和 CSS 侧的时长是两套互不知情的数字。搬过去之后，"整场的手感"
- * 有一个统一的落点，而不是散在组件里。
- */
 const springFor = (phase: Phase) => {
     switch (phase) {
         case 'shuffle':
@@ -87,8 +78,11 @@ interface StageCardItemProps {
     pose: Pose;
     faceUp: boolean;
     interactive: boolean;
+    dimmed: boolean;
     /** 是否响应指针倾斜（只有解读阶段翻开的那几张值得） */
     tiltable?: boolean;
+    /** 解读阶段是否处于当前选中态 */
+    selected?: boolean;
     index: number;
     phase: Phase;
     spring: StageSpring;
@@ -97,24 +91,9 @@ interface StageCardItemProps {
     entry?: EntryRect;
     vp: Vp;
     onPick: (card: CardInstance) => void;
+    onFocusCard?: (index: number) => void;
 }
 
-/**
- * 倾斜层
- *
- * 位置/旋转在外层（motion 接管 transform），倾斜在内层，缩放再内层，
- * 悬停抬起最内层。四层各管一个 transform 属性 —— 不能合并成一层，
- * 因为 transform 是单值属性，后写的会整个覆盖前面（连一个 rotate 都不剩）。
- *
- * 关闭时**不渲染这一层**，直接透传 children。
- *
- * 这一点是踩出来的：原来无论开不开都渲染一个带 perspective 的 div，
- * 结果牌面自己那个翻牌用的 matrix3d 被透视投影，扇面里旋转角度最大的
- * 三张牌被放大了约 1.6 倍（207px vs 130px）。perspective 的存在本身
- * 就会影响子层的 3D 变换，跟 tiltable 无关。
- *
- * 所以倾斜是"加一层"，不是"常驻一层再置零"。
- */
 const TiltLayer: React.FC<{ enabled: boolean; children: React.ReactNode }> = ({
     enabled,
     children,
@@ -123,7 +102,6 @@ const TiltLayer: React.FC<{ enabled: boolean; children: React.ReactNode }> = ({
     return <TiltActive>{children}</TiltActive>;
 };
 
-/** 只有真的要倾斜时才挂 hook —— 关闭路径上连监听器都不注册 */
 const TiltActive: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const { ref, style } = useTilt({ max: 5, enabled: true });
     return (
@@ -134,28 +112,16 @@ const TiltActive: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 };
 
 /**
- * 舞台上单张牌
- * ------------------------------------------------------------
- * 悬停抬起完全由 CSS 负责（.stage-hover-lift），不经过 React 状态。
- *
- * 这是 A 阶段审计时量出来的问题：原来 hoverId 存在 App 里，一路传给
- * CardStage，而它是 slots 那个 useMemo 的依赖 —— 鼠标每划过一张牌，
- * 78 张牌的 pose 全部重算、78 个 motion.div 一起 re-render。
- * 抬起本质是单卡行为，却让整盘布局跟着重算，还额外引发一次 App 级渲染。
- *
- * 现在鼠标进出只改一个 CSS transform，React 一次都不渲染。
- *
- * 仍然抽成 memo 组件：slots 在 pick 阶段之外的任何真实状态变化
- * （抽牌、翻面、换阶段）都不该让没变的牌重建子树。
- * 为了让 memo 真的生效，比较函数按 pose 的**字段**比而不是对象引用 ——
- * 每次 render 都会新建 pose 对象，按引用比等于永远不等，memo 就白加了。
+ * 舞台上单张牌（React.memo 精细字段比对 + 仅可见牌开启合成层）
  */
 const StageCardItem = React.memo(function StageCardItem({
     card,
     pose,
     faceUp,
     interactive,
+    dimmed,
     tiltable,
+    selected = false,
     index,
     phase,
     spring,
@@ -164,41 +130,23 @@ const StageCardItem = React.memo(function StageCardItem({
     entry,
     vp,
     onPick,
+    onFocusCard,
 }: StageCardItemProps) {
+    const isVisible = !dimmed && pose.opacity > 0;
+
     return (
         <motion.div
             key={card.uuid}
             data-stage-card={card.uuid}
             className={cn(
                 'absolute left-1/2 top-1/2',
-                /*
-                 * 键盘聚焦要看得见。
-                 *
-                 * 悬停抬起现在由 CSS 的 :hover 负责，而键盘用户没有鼠标 ——
-                 * 原来 hoverId 同时承担了"悬停"和"聚焦"两种反馈，拆开之后
-                 * 必须给 focus-visible 单独一条，否则 Tab 选牌时屏幕上
-                 * 完全看不出焦点在哪张牌上。
-                 *
-                 * 用 ring 而不是 outline：牌本身带 3D 变换，outline 在
-                 * 某些浏览器里会跟着 transform 一起被裁掉。
-                 */
                 'rounded-[8px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas'
             )}
-            /*
-             * 键盘可达性。
-             *
-             * 原来这里是纯 onClick 的 div：鼠标能点，键盘完全进不来 ——
-             * 选牌是整条流程的主交互，用不了 Tab/Enter 就等于这个应用
-             * 对键盘用户是坏的。
-             *
-             * interactive 为真时才挂 role/tabIndex：其他阶段的牌只是动画元素，
-             * 不该出现在 Tab 序列里，也不该被屏幕阅读器当成按钮念出来
-             * （那会是一百多个无效节点）。
-             */
             role={interactive ? 'button' : undefined}
             tabIndex={interactive ? 0 : undefined}
+            aria-pressed={interactive && phase === 'reading' ? selected : undefined}
             aria-label={
-                interactive ? (faceUp ? `Read ${card.name}` : 'Draw this card') : undefined
+                interactive ? (faceUp ? `Read ${card.name}` : `Draw card ${index + 1}`) : undefined
             }
             aria-hidden={interactive ? undefined : true}
             style={{
@@ -216,30 +164,9 @@ const StageCardItem = React.memo(function StageCardItem({
                           y: entry.y + entry.h / 2 - vp.h / 2,
                           rotate: entry.rotate ?? 0,
                           opacity: 1,
-                          /*
-                           * 这里**不能**再写 scale。
-                           *
-                           * 这是踩过的坑：A 阶段把 scale 下移到内层之后，
-                           * 外层的 animate 就不再声明 scale 了，但 initial
-                           * 里这行忘了删 —— motion 会保留 initial 的值而不会
-                           * 把它补间回默认，于是凡是有 entry 的牌（从卡带飞入
-                           * 的那一批）永久停在入场缩放 1.48 倍上，比旁边的牌
-                           * 大出近一半。表现就是"扇面里有几张明显偏大"。
-                           *
-                           * 缩放的唯一归属是内层（见下面 inner 的 initial/animate），
-                           * 两边都写就等于两套真相。
-                           */
                       }
                     : false
             }
-            /*
-             * 位置/旋转/不透明度交给外层。
-             *
-             * 缩放刻意不在这里：悬停要同时做到"抬起 + 放大"，而两者必须在
-             * 同一个 transform 里按「先平移、后缩放」的次序相加，拆到两层
-             * 会因为外层缩放把位移一起放大，抬起距离就不对了。所以缩放下移
-             * 到内层，和悬停位移合成一个 transform（见下面 style 里的注释）。
-             */
             animate={{
                 x: pose.x + shiftX,
                 y: pose.y + shiftY,
@@ -252,39 +179,29 @@ const StageCardItem = React.memo(function StageCardItem({
                 delay: phase === 'pick' ? Math.min(index, 20) * 0.006 : 0,
             }}
             onClick={() => interactive && onPick(card)}
-            onKeyDown={(e) => {
+            onFocus={() => {
+                if (interactive && phase === 'pick') {
+                    onFocusCard?.(index);
+                }
+            }}
+            onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
                 if (!interactive) return;
-                // 只认 Enter/Space，否则方向键、Tab 会被 preventDefault 掉
                 if (e.key !== 'Enter' && e.key !== ' ') return;
                 e.preventDefault();
                 onPick(card);
             }}
         >
-            {/*
-             * 倾斜层夹在"位置/旋转"和"缩放"之间。
-             *
-             * 不能挂在最外层：motion 通过 animate 的 rotate 写 transform，
-             * 会覆盖掉倾斜层设的 transform（两者是同一个 CSS 属性），
-             * 那个 rotate 会整个消失。所以必须分层。
-             */}
             <TiltLayer enabled={Boolean(tiltable)}>
                 <motion.div
                     className="w-full h-full"
-                    /*
-                     * 缩放的唯一归属层。
-                     *
-                     * initial 承接"从卡带飞入"的起始尺寸（entry 有值时才给），
-                     * animate 是当前姿态的 scale —— 两者都在这一层，所以入场
-                     * 缩放会被正常补间掉。外层只负责位置/旋转，绝不碰 scale。
-                     */
                     initial={entry ? { scale: entry.w / CARD_W } : false}
                     animate={{ scale: pose.scale }}
                     transition={spring}
-                    style={{ willChange: 'transform' }}
+                    // 仅对可见卡牌保留 willChange，退场/隐藏暗牌释放 GPU 合成层占用
+                    style={isVisible ? { willChange: 'transform' } : undefined}
                 >
-                    {/* 抬起层：只认 hover，静止时是 none，不干扰缩放 */}
                     <div className="stage-hover-lift">
-                        <StageCard card={card} faceUp={faceUp} />
+                        <StageCard card={card} faceUp={faceUp} selected={selected} />
                     </div>
                 </motion.div>
             </TiltLayer>
@@ -292,13 +209,14 @@ const StageCardItem = React.memo(function StageCardItem({
     );
 }, areStageCardPropsEqual);
 
-/** pose 按字段比；函数在父组件里是 useCallback 稳定的，所以按引用比即可 */
 function areStageCardPropsEqual(a: StageCardItemProps, b: StageCardItemProps): boolean {
     return (
         a.card === b.card &&
         a.faceUp === b.faceUp &&
         a.interactive === b.interactive &&
+        a.dimmed === b.dimmed &&
         a.tiltable === b.tiltable &&
+        a.selected === b.selected &&
         a.index === b.index &&
         a.phase === b.phase &&
         a.shiftX === b.shiftX &&
@@ -307,6 +225,7 @@ function areStageCardPropsEqual(a: StageCardItemProps, b: StageCardItemProps): b
         a.vp === b.vp &&
         a.spring === b.spring &&
         a.onPick === b.onPick &&
+        a.onFocusCard === b.onFocusCard &&
         a.pose.x === b.pose.x &&
         a.pose.y === b.pose.y &&
         a.pose.rotate === b.pose.rotate &&
@@ -328,21 +247,214 @@ export const CardStage: React.FC<CardStageProps> = ({
     shiftX = 0,
     shiftY = 0,
     slotTopBound,
+    selectedUuid = null,
 }) => {
-    /**
-     * 选牌阶段空位与落位共用同一份参数
-     *
-     * 这两处必须完全一致 —— 注释里写的是"落在虚线框里，尺寸与框完全一致"，
-     * 各算各的就会让落位的牌和虚线框错开几个像素，看着像没对齐。
-     * 所以合成一个函数，谁都不许自己再调一遍 slotHintPose。
-     */
     const slotContext = useMemo(
         () => ({
             deckSize: deck.length,
-            // 屏幕坐标 → 舞台中心坐标
             topBound: (slotTopBound ?? vp.h * 0.09) - vp.h / 2,
         }),
         [deck.length, slotTopBound, vp.h]
+    );
+
+    /* ---------------- 选牌扇面左右拖拽状态（rAF 节流 + Pointer Capture） ---------------- */
+    const [fanOffset, setFanOffset] = useState(0);
+    const [isDraggingFan, setIsDraggingFan] = useState(false);
+    const fanOffsetRef = useRef(0);
+    const pendingOffsetRef = useRef<number | null>(null);
+    const rafRef = useRef<number | null>(null);
+    const dragResetTimerRef = useRef<number | null>(null);
+
+    const dragRef = useRef<{
+        active: boolean;
+        captured: boolean;
+        pointerId: number | null;
+        startX: number;
+        startOffset: number;
+        moved: number;
+    }>({
+        active: false,
+        captured: false,
+        pointerId: null,
+        startX: 0,
+        startOffset: 0,
+        moved: 0,
+    });
+
+    const onPickRef = useRef(onPick);
+    onPickRef.current = onPick;
+    const phaseRef = useRef(phase);
+    phaseRef.current = phase;
+
+    const metrics = useMemo(() => fanMetrics(deck.length, vp), [deck.length, vp]);
+    const fanRange = metrics.maxOffset;
+
+    const clampOffset = useCallback(
+        (next: number) => Math.max(-fanRange, Math.min(fanRange, next)),
+        [fanRange]
+    );
+
+    const commitFanOffset = useCallback((next: number) => {
+        fanOffsetRef.current = next;
+        setFanOffset(next);
+    }, []);
+
+    const scheduleFanOffset = useCallback(
+        (next: number) => {
+            const clamped = clampOffset(next);
+            fanOffsetRef.current = clamped;
+            pendingOffsetRef.current = clamped;
+            if (rafRef.current !== null) return;
+            rafRef.current = window.requestAnimationFrame(() => {
+                rafRef.current = null;
+                if (pendingOffsetRef.current !== null) {
+                    const target = pendingOffsetRef.current;
+                    pendingOffsetRef.current = null;
+                    setFanOffset(target);
+                }
+            });
+        },
+        [clampOffset]
+    );
+
+    // 每次进入 pick 阶段时复位扇面中心
+    useEffect(() => {
+        if (phase === 'pick') {
+            commitFanOffset(0);
+        }
+    }, [phase, deck.length, commitFanOffset]);
+
+    // 窗口失焦时兜底释放拖拽状态，避免 dragRef.active 卡死
+    useEffect(() => {
+        if (phase !== 'pick') return;
+        const onBlur = () => {
+            dragRef.current.active = false;
+            dragRef.current.captured = false;
+            dragRef.current.pointerId = null;
+            dragRef.current.moved = 0;
+            setIsDraggingFan(false);
+        };
+        window.addEventListener('blur', onBlur);
+        return () => window.removeEventListener('blur', onBlur);
+    }, [phase]);
+
+    // 组件卸载时清理所有 rAF 与 setTimeout
+    useEffect(
+        () => () => {
+            if (rafRef.current !== null) {
+                window.cancelAnimationFrame(rafRef.current);
+                rafRef.current = null;
+            }
+            if (dragResetTimerRef.current !== null) {
+                window.clearTimeout(dragResetTimerRef.current);
+                dragResetTimerRef.current = null;
+            }
+        },
+        []
+    );
+
+    const handleFanPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (phase !== 'pick') return;
+        if (dragResetTimerRef.current !== null) {
+            window.clearTimeout(dragResetTimerRef.current);
+            dragResetTimerRef.current = null;
+        }
+        dragRef.current = {
+            active: true,
+            captured: false,
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startOffset: fanOffsetRef.current,
+            moved: 0,
+        };
+    };
+
+    const handleFanPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (!dragRef.current.active) return;
+        const dx = e.clientX - dragRef.current.startX;
+        dragRef.current.moved = Math.max(dragRef.current.moved, Math.abs(dx));
+
+        if (dragRef.current.moved > 5) {
+            if (!dragRef.current.captured) {
+                dragRef.current.captured = true;
+                try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                    /* 忽略不支持 pointer capture 的环境 */
+                }
+                setIsDraggingFan(true);
+            }
+            scheduleFanOffset(dragRef.current.startOffset + dx);
+        }
+    };
+
+    const handleFanPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (!dragRef.current.active) return;
+        const wasCaptured = dragRef.current.captured;
+        dragRef.current.active = false;
+        dragRef.current.captured = false;
+        dragRef.current.pointerId = null;
+
+        if (wasCaptured) {
+            try {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                }
+            } catch {
+                /* 忽略 */
+            }
+        }
+
+        if (pendingOffsetRef.current !== null) {
+            const target = pendingOffsetRef.current;
+            pendingOffsetRef.current = null;
+            if (rafRef.current !== null) {
+                window.cancelAnimationFrame(rafRef.current);
+                rafRef.current = null;
+            }
+            setFanOffset(target);
+        }
+
+        if (isDraggingFan || wasCaptured) {
+            if (dragResetTimerRef.current !== null) {
+                window.clearTimeout(dragResetTimerRef.current);
+            }
+            dragResetTimerRef.current = window.setTimeout(() => {
+                dragResetTimerRef.current = null;
+                dragRef.current.moved = 0;
+                setIsDraggingFan(false);
+            }, 60);
+        } else {
+            dragRef.current.moved = 0;
+        }
+    };
+
+    const handleFanWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+        if (phase !== 'pick' || fanRange <= 0) return;
+        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        scheduleFanOffset(fanOffsetRef.current - delta * 0.85);
+    };
+
+    /** 引用稳定，保证 StageCardItem 的 React.memo 真实生效 */
+    const handleCardClick = useCallback((card: CardInstance) => {
+        if (phaseRef.current === 'pick' && dragRef.current.moved > 6) return;
+        onPickRef.current(card);
+    }, []);
+
+    /** 键盘 Tab 聚焦扇面边缘牌时，自动滑动扇面将其移入可视区 */
+    const handleCardFocus = useCallback(
+        (index: number) => {
+            if (phaseRef.current !== 'pick' || fanRange <= 0) return;
+            const mid = (deck.length - 1) / 2;
+            const baseX = (index - mid) * metrics.step;
+            const currentX = baseX + fanOffsetRef.current;
+            const safeHalf = Math.max(100, vp.w * 0.42 - (CARD_W * metrics.scale) / 2);
+
+            if (Math.abs(currentX) > safeHalf) {
+                scheduleFanOffset(-baseX);
+            }
+        },
+        [deck.length, fanRange, metrics.scale, metrics.step, scheduleFanOffset, vp.w]
     );
 
     const slots = useMemo(() => {
@@ -356,7 +468,6 @@ export const CardStage: React.FC<CardStageProps> = ({
                 const slot = chosen.findIndex((c) => c.uuid === uuid);
                 if (slot >= 0) {
                     map.set(uuid, {
-                        // 选牌阶段落在虚线框里，尺寸与框完全一致；进入解读再放大
                         pose:
                             phase === 'pick'
                                 ? slotHintPose(slot, spread.layout, vp, slotContext)
@@ -384,14 +495,7 @@ export const CardStage: React.FC<CardStageProps> = ({
                 map.set(uuid, {
                     pose: {
                         x: (rand(index + 1) - 0.5) * 14,
-                        y:
-                            (spread.layout === 'diamond'
-                                ? vp.mobile
-                                    ? 224
-                                    : 298
-                                : vp.mobile
-                                  ? 152
-                                  : 236) + rand(index + 7) * 12,
+                        y: (vp.mobile ? 180 : 260) + rand(index + 7) * 12,
                         rotate: (rand(index + 13) - 0.5) * 10,
                         scale: vp.mobile ? 0.28 : 0.34,
                         z: index,
@@ -408,29 +512,21 @@ export const CardStage: React.FC<CardStageProps> = ({
             if (phase === 'reading') {
                 map.set(uuid, {
                     pose: { ...retreatPose(index, vp), opacity: 0 },
-                    faceUp: true,
+                    faceUp: false,
                     interactive: false,
                     dimmed: true,
                 });
                 return;
             }
 
-            /* --- pick：整副牌展开成扇面 --- */
+            /* --- pick：单排可左右拖动的弧形牌扇 --- */
             if (phase === 'pick') {
-                /*
-                 * 这里只算静止姿态。
-                 *
-                 * 悬停抬起不走这里，也不是 React 状态 —— 它由 CSS 类
-                 * .stage-hover-lift 直接改 transform（见 index.css）。
-                 * 原来把 hoverId 当参数算 fanHoverPose 的代价是：hoverId 是
-                 * App 级 state，鼠标每划过一张牌都会重算全部 pose、重渲染
-                 * 全部 78 张牌，还会连带一次 App 渲染。
-                 */
+                const pose = fanPose(index, deck.length, vp, fanOffset);
                 map.set(uuid, {
-                    pose: fanPose(index, deck.length, vp),
+                    pose,
                     faceUp: false,
                     interactive: true,
-                    dimmed: false,
+                    dimmed: pose.opacity === 0,
                 });
                 return;
             }
@@ -446,7 +542,7 @@ export const CardStage: React.FC<CardStageProps> = ({
                 return;
             }
 
-            /* --- river：由外层卡带负责，这里不渲染 --- */
+            /* --- river：由外层卡带负责 --- */
             map.set(uuid, {
                 pose: shufflePose(index, vp),
                 faceUp: true,
@@ -456,17 +552,27 @@ export const CardStage: React.FC<CardStageProps> = ({
         });
 
         return map;
-        // 悬停已不在依赖里：鼠标进出不触发任何布局重算
-    }, [deck, phase, spread.layout, vp, reserved, chosen, slotContext]);
+    }, [deck, phase, spread.layout, vp, reserved, chosen, slotContext, fanOffset]);
 
-    const spring = springFor(phase);
+    const dragSpring = useMemo<StageSpring>(
+        () => ({ type: 'spring', stiffness: 900, damping: 60 }),
+        []
+    );
+    const spring = isDraggingFan ? dragSpring : springFor(phase);
 
     return (
-        <div className="absolute inset-0 z-20 pointer-events-none">
+        <div
+            className={`absolute inset-0 z-20 ${phase === 'pick' ? 'pointer-events-auto select-none' : 'pointer-events-none'} ${isDraggingFan ? 'cursor-grabbing' : phase === 'pick' ? 'cursor-grab' : ''}`}
+            style={{ touchAction: phase === 'pick' ? 'none' : undefined }}
+            onPointerDown={handleFanPointerDown}
+            onPointerMove={handleFanPointerMove}
+            onPointerUp={handleFanPointerUp}
+            onPointerCancel={handleFanPointerUp}
+            onWheel={handleFanWheel}
+        >
             {/* pick 阶段的牌阵空位 */}
             {phase === 'pick' &&
                 Array.from({ length: spread.cardCount }).map((_, i) => {
-                    // 和落位的牌共用 slotContext，两边永远对齐
                     const p = slotHintPose(i, spread.layout, vp, slotContext);
                     const filled = chosen.length > i;
                     return (
@@ -483,7 +589,7 @@ export const CardStage: React.FC<CardStageProps> = ({
                             }}
                         >
                             <div className="w-full h-full rounded-xl border border-dashed border-indigo-400/45 bg-indigo-50/30 flex flex-col items-center justify-center gap-1.5">
-                                <span className="text-tiny tracking-[0.18em] text-indigo-500/70 font-serif">
+                                <span className="text-tiny tracking-[0.18em] text-indigo-600/80 font-serif">
                                     {spread.positions[i]?.name}
                                 </span>
                             </div>
@@ -502,15 +608,13 @@ export const CardStage: React.FC<CardStageProps> = ({
                         pose={slot.pose}
                         faceUp={slot.faceUp}
                         interactive={slot.interactive}
-                        /*
-                         * 只有解读阶段翻开的那几张响应倾斜。
-                         *
-                         * 选牌阶段的牌互相叠压（每张只露 16px），倾斜只会
-                         * 变成视觉噪音；牌阵阶段牌是背面且静态，倾斜读不出
-                         * 意义。解读阶段那三张在画面中央、彼此不重叠，
-                         * 是唯一"倾斜能看出是响应你"的位置。
-                         */
-                        tiltable={phase === 'reading' && !slot.dimmed && chosen.some((c) => c.uuid === card.uuid)}
+                        dimmed={slot.dimmed}
+                        tiltable={
+                            phase === 'reading' &&
+                            !slot.dimmed &&
+                            chosen.some((c) => c.uuid === card.uuid)
+                        }
+                        selected={phase === 'reading' && selectedUuid === card.uuid}
                         index={index}
                         phase={phase}
                         spring={spring}
@@ -518,10 +622,20 @@ export const CardStage: React.FC<CardStageProps> = ({
                         shiftY={shiftY}
                         entry={entryRects?.[String(card.id)]}
                         vp={vp}
-                        onPick={onPick}
+                        onPick={handleCardClick}
+                        onFocusCard={handleCardFocus}
                     />
                 );
             })}
+
+            {/* pick 阶段底部轻提示 */}
+            {phase === 'pick' && fanRange > 10 && (
+                <div className="fixed inset-x-0 bottom-5 z-40 pointer-events-none text-center">
+                    <span className="text-micro uppercase tracking-[0.28em] text-slate-500">
+                        ← Drag or scroll to fan the deck →
+                    </span>
+                </div>
+            )}
         </div>
     );
 };

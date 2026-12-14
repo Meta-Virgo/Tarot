@@ -2,7 +2,7 @@ import {
     Sparkles, Moon, Sun, Star, Heart, Skull, 
     Scale, Sword, Crown, Zap, Anchor, 
     Ghost, Eye, Cloud, RefreshCw, 
-    Circle, Layout, Grid,
+    Circle, Layout, Triangle, Users, GitFork, Compass,
     Wand2, Coins, Globe
 } from 'lucide-react';
 import { CardDefinition, Spread } from './types';
@@ -40,14 +40,76 @@ const MAJORS: CardDefinition[] = [
 ];
 
 /**
- * 小阿卡纳的牌义是模板生成的 —— 五十六张牌不该有五十句手写的话。
- * 每个花色给一个"领域"，点数只决定它是开局、过程还是人物。
+ * 小阿卡纳 56 张牌的独立正逆位牌义。
+ *
+ * 与大阿卡纳保持同一语体：克制、凝练的英文短语，不写冗长说教，
+ * 让用户在无 AI Key 时抽到每一张小牌也能读到准确、有辨识度的讯息。
  */
-const SUIT_THEME: Record<string, string> = {
-    Wands: "will and action",
-    Cups: "feeling and intuition",
-    Swords: "thought and truth",
-    Pentacles: "matter and craft",
+const MINOR_MEANINGS: Record<string, Record<string, [string, string]>> = {
+    Wands: {
+        Ace: ["Spark of inspiration, raw potential, bold start", "Hesitation, creative delay, unlit spark"],
+        "2": ["Planning, distant horizons, weighing the leap", "Fear of the unknown, playing too safe, stalled plans"],
+        "3": ["Expansion, foresight, waiting for ships to come in", "Delays, narrow vision, obstacles abroad"],
+        "4": ["Celebration, homecoming, stability, shared joy", "Unsettled home, postponed milestone, tension"],
+        "5": ["Friction, competition, clashing energies, debate", "Avoiding conflict, inner tension, compromise"],
+        "6": ["Public recognition, momentum, well-earned victory", "Private doubt, hollow praise, delayed credit"],
+        "7": ["Standing your ground, resilience, holding the line", "Exhaustion, giving in, feeling outnumbered"],
+        "8": ["Swift movement, sudden news, clear runway", "Haste, mixed signals, frustrating slowdown"],
+        "9": ["Grit, guardedness, one last push before rest", "Burnout, paranoia, refusing help"],
+        "10": ["Heavy load, responsibility, carrying too much", "Dropping burdens, delegation, overdue relief"],
+        Page: ["Curious spark, eager news, restless exploration", "Scattered focus, hasty promises, false starts"],
+        Knight: ["Audacious pursuit, passion, fearless momentum", "Impulsiveness, impatience, burning out fast"],
+        Queen: ["Warmth, magnetic confidence, creative independence", "Jealousy, dimmed radiance, overbearing heat"],
+        King: ["Visionary leadership, bold direction, entrepreneurial fire", "Domineering will, haste, unyielding ego"],
+    },
+    Cups: {
+        Ace: ["Open heart, emotional renewal, quiet grace", "Guarded feelings, drained well, withheld affection"],
+        "2": ["Mutual resonance, partnership, honest connection", "Misalignment, broken trust, emotional distance"],
+        "3": ["Friendship, toast, lightness, shared celebration", "Overindulgence, gossip, third-party friction"],
+        "4": ["Contemplation, numbness, overlooking what is offered", "Waking up, renewed interest, stepping out of apathy"],
+        "5": ["Grief, regret, focusing on what spilled", "Acceptance, turning toward what remains, healing"],
+        "6": ["Nostalgia, tenderness, revisiting simpler roots", "Stuck in the past, idealizing memory, outgrowing home"],
+        "7": ["Daydreams, too many options, alluring mirages", "Clarity, narrowing down, choosing what is real"],
+        "8": ["Walking away, outgrowing a chapter, quiet search", "Lingering too long, fear of leaving, aimless drift"],
+        "9": ["Contentment, quiet pride, a wish fulfilled", "Hollow satisfaction, greed, seeking outside validation"],
+        "10": ["Harmony, emotional home, lasting belonging", "Unspoken strain, fractured peace, misaligned ideals"],
+        Page: ["Gentle curiosity, poetic message, tender intuition", "Emotional fragility, escapism, unspoken mood"],
+        Knight: ["Romantic quest, charm, following the heart's pull", "Moodiness, unrealistic expectations, fleeting promise"],
+        Queen: ["Deep empathy, calm intuition, emotional sanctuary", "Absorption, martyrdom, blurred emotional boundaries"],
+        King: ["Emotional maturity, steady counsel, quiet diplomacy", "Repression, cold detachment, silent manipulation"],
+    },
+    Swords: {
+        Ace: ["Piercing clarity, decisive truth, sharp breakthrough", "Clouded judgment, second-guessing, blunt words"],
+        "2": ["Stalemate, guarded peace, postponing a hard choice", "Information surfacing, breaking the deadlock, overwhelm"],
+        "3": ["Heartbreak, sharp truth, necessary release of pain", "Lingering sorrow, forgiveness beginning, holding resentment"],
+        "4": ["Rest, quiet recovery, stepping back from noise", "Restlessness, burnout, refusing to pause"],
+        "5": ["Hollow victory, tension, winning at too high a cost", "De-escalation, walking away, making amends"],
+        "6": ["Transition, calmer waters, leaving turbulence behind", "Unfinished baggage, reluctant departure, rough crossing"],
+        "7": ["Strategy, quiet workaround, acting alone", "Coming clean, exposed shortcuts, self-deception"],
+        "8": ["Self-imposed bind, anxious loops, feeling trapped", "Loosening the blindfold, reclaiming agency, new perspective"],
+        "9": ["Sleepless worry, catastrophic thoughts, night anxiety", "Dawn breaking, perspective returning, asking for support"],
+        "10": ["Rock bottom, final closure, nowhere left to fall", "Slow recovery, resisting the end, surviving the worst"],
+        Page: ["Sharp curiosity, candid observation, eager intellect", "Hasty judgment, sharp tongue, scattered rumors"],
+        Knight: ["Relentless drive, direct speech, cutting through delay", "Reckless speed, tunnel vision, needless confrontation"],
+        Queen: ["Clear boundaries, discernment, unsentimental honesty", "Bitterness, icy distance, over-criticism"],
+        King: ["Objective authority, ethical clarity, disciplined mind", "Cold rigidity, misuse of logic, harsh verdict"],
+    },
+    Pentacles: {
+        Ace: ["Tangible seed, material opportunity, steady ground", "Missed opening, poor timing, shaky footing"],
+        "2": ["Juggling, flexible rhythm, balancing priorities", "Dropped balls, overcommitment, financial wobble"],
+        "3": ["Craftsmanship, collaboration, building with care", "Misaligned effort, cutting corners, working in silos"],
+        "4": ["Security, thrift, holding tightly to what you have", "Scarcity mindset, loosening grip, fear of loss"],
+        "5": ["Hardship, feeling left out in the cold, lean season", "Recovery, finding shelter, accepting offered help"],
+        "6": ["Generosity, fair exchange, balanced support", "Strings attached, one-sided giving, debt"],
+        "7": ["Patience, slow growth, pausing to assess the harvest", "Impatience, sunk cost, questioning the return"],
+        "8": ["Devotion to craft, repetition, quiet mastery", "Perfectionism, tedium, rushing the details"],
+        "9": ["Self-sufficiency, earned comfort, poised independence", "Overwork, gilded cage, living for appearances"],
+        "10": ["Legacy, lasting wealth, multi-generational roots", "Fleeting gain, family friction, unstable foundation"],
+        Page: ["Diligent study, practical plan, grounded ambition", "Procrastination, lack of follow-through, short-sightedness"],
+        Knight: ["Methodical persistence, reliability, steady progress", "Stubborn rut, boredom, resisting adjustment"],
+        Queen: ["Grounded abundance, practical care, quiet resourcefulness", "Smothering concern, work-life imbalance, neglected self"],
+        King: ["Material mastery, dependable stewardship, lasting enterprise", "Greed, stubborn materialism, fear of risk"],
+    },
 };
 
 export const generateDeck = (): { majors: CardDefinition[], full: CardDefinition[] } => {
@@ -63,16 +125,10 @@ export const generateDeck = (): { majors: CardDefinition[], full: CardDefinition
     let idCounter = 22;
 
     suits.forEach(suit => {
-        const theme = SUIT_THEME[suit.name] ?? "everyday life";
-
         ranks.forEach(rank => {
-            const isCourt = ["Page", "Knight", "Queen", "King"].includes(rank);
-
-            let upright = `${theme}, moving with you`;
-            let reversed = `${theme}, held back or overdone`;
-
-            if (rank === "Ace") upright = `A new beginning in ${theme}`;
-            if (isCourt) upright = `A person or manner belonging to ${theme}`;
+            const pair = MINOR_MEANINGS[suit.name]?.[rank];
+            const upright = pair ? pair[0] : `${rank} of ${suit.name}, moving with you`;
+            const reversed = pair ? pair[1] : `${rank} of ${suit.name}, held back or overdone`;
 
             minors.push({
                 id: idCounter++,
@@ -97,7 +153,7 @@ export const SPREADS: Spread[] = [
         name: 'Daily Guidance', 
         enName: 'Daily', 
         icon: Circle, 
-        description: 'One card for the theme of today.', 
+        description: 'One card for the core theme of today.', 
         cardCount: 1, 
         positions: [{ id: 0, name: "Guidance", desc: "The core energy right now" }], 
         layout: 'single' 
@@ -105,32 +161,81 @@ export const SPREADS: Spread[] = [
     { 
         id: 'triangle', 
         name: 'The Triangle', 
-        enName: 'Triangle', 
+        enName: 'Three Card', 
         icon: Layout, 
-        description: 'The flow of past, present and future.', 
+        description: 'The flow of past, present, and future.', 
         cardCount: 3, 
         positions: [
-            { id: 0, name: "Past", desc: "Roots and experience" }, 
-            { id: 1, name: "Present", desc: "Where things stand" }, 
-            { id: 2, name: "Future", desc: "Trend and outcome" }
+            { id: 0, name: "Past", desc: "Roots and background" }, 
+            { id: 1, name: "Present", desc: "Where things stand now" }, 
+            { id: 2, name: "Future", desc: "Likely trajectory ahead" }
         ], 
         layout: 'row' 
     },
-    { 
-        id: 'diamond', 
-        name: 'The Diamond', 
-        enName: 'Diamond', 
-        icon: Grid, 
-        description: 'A full reading of the situation.', 
-        cardCount: 5, 
+    {
+        id: 'sacred_triad',
+        name: 'Mind · Body · Spirit',
+        enName: 'Sacred Triad',
+        icon: Triangle,
+        description: 'Material reality, emotional state, and inner growth.',
+        cardCount: 3,
         positions: [
-            { id: 0, name: "Situation", desc: "What is true now" }, 
-            { id: 1, name: "Obstacle", desc: "What stands in the way" }, 
-            { id: 2, name: "Advice", desc: "What to do with it" }, 
-            { id: 3, name: "Foundation", desc: "What lies underneath" }, 
-            { id: 4, name: "Outcome", desc: "Where this leads" }
-        ], 
-        layout: 'diamond' 
+            { id: 0, name: "Body", desc: "Material reality, health, and finances" },
+            { id: 1, name: "Mind", desc: "Emotions, bonds, and state of heart" },
+            { id: 2, name: "Spirit", desc: "Inner lesson and deeper cause" }
+        ],
+        layout: 'triad'
+    },
+    {
+        id: 'relationship',
+        name: 'Relationship',
+        enName: 'Relationship',
+        icon: Users,
+        description: 'Both sides of a bond, its present state, and where it moves.',
+        cardCount: 4,
+        positions: [
+            { id: 0, name: "You", desc: "Your stance inside the bond" },
+            { id: 1, name: "Them", desc: "Their stance and energy" },
+            { id: 2, name: "Current Bond", desc: "Core dynamic between you" },
+            { id: 3, name: "Trajectory", desc: "How the relationship evolves" }
+        ],
+        layout: 'quad'
+    },
+    {
+        id: 'decision',
+        name: 'Decision',
+        enName: 'Decision',
+        icon: GitFork,
+        description: 'Compare two paths side by side with clear counsel.',
+        cardCount: 4,
+        positions: [
+            { id: 0, name: "Core Dilemma", desc: "The real tension behind the choice" },
+            { id: 1, name: "Path A", desc: "Likely outcome of choosing A" },
+            { id: 2, name: "Path B", desc: "Likely outcome of choosing B" },
+            { id: 3, name: "Advice", desc: "Grounded guidance for deciding" }
+        ],
+        layout: 'fork'
+    },
+    {
+        id: 'celtic_cross',
+        name: 'Celtic Cross',
+        enName: 'Celtic Cross',
+        icon: Compass,
+        description: 'Classical 10-card Rider-Waite spread for deep, complex questions.',
+        cardCount: 10,
+        positions: [
+            { id: 0, name: "Present", desc: "Core of the situation right now" },
+            { id: 1, name: "Crossing", desc: "What opposes or reinforces the core" },
+            { id: 2, name: "Subconscious", desc: "Hidden root or underlying aim" },
+            { id: 3, name: "Recent Past", desc: "What recently shaped the present" },
+            { id: 4, name: "Best Potential", desc: "Highest possible development" },
+            { id: 5, name: "Near Future", desc: "What approaches in the short term" },
+            { id: 6, name: "Self Attitude", desc: "How you approach this matter" },
+            { id: 7, name: "Environment", desc: "External people and influences" },
+            { id: 8, name: "Hopes & Fears", desc: "Inner expectations and anxieties" },
+            { id: 9, name: "Final Outcome", desc: "Overall culmination of the spread" }
+        ],
+        layout: 'celtic'
     }
 ];
 

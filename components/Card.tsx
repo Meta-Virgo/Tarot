@@ -60,13 +60,18 @@ const PAPER_GRAIN: React.CSSProperties = {
     backgroundSize: '3px 3px',
 };
 
+interface CardBackProps {
+    /** 是否渲染 3px 纸纹网点（背景漂移墙可关闭以降低光栅化开销） */
+    grain?: boolean;
+}
+
 /** 卡牌背面：纸色 + 中性双线 + 一枚克制的线纹 */
-export const CardBack = () => (
+export const CardBack: React.FC<CardBackProps> = React.memo(({ grain = true }) => (
     <div
         className="w-full h-full rounded-[8px] relative overflow-hidden"
         style={{ background: PAPER_BACK }}
     >
-        <div className="absolute inset-0 opacity-70" style={PAPER_GRAIN} />
+        {grain && <div className="absolute inset-0 opacity-70" style={PAPER_GRAIN} />}
 
         {/*
          * 最外圈那道 1px 描边去掉了。
@@ -99,11 +104,14 @@ export const CardBack = () => (
             </svg>
         </div>
     </div>
-);
+));
+CardBack.displayName = 'CardBack';
 
 interface CardFrontProps {
     card: CardInstance;
     isReversed: boolean;
+    /** 是否渲染 3px 纸纹网点（背景漂移墙可关闭以降低光栅化开销） */
+    grain?: boolean;
 }
 
 /**
@@ -113,7 +121,7 @@ interface CardFrontProps {
  * 没有渐变、没有反光、没有彩色边框 —— 牌与牌叠在一起时，
  * 读到的是一整片安静的纸，而不是一百多个彩色小广告。
  */
-export const CardFront: React.FC<CardFrontProps> = ({ card, isReversed }) => {
+export const CardFront: React.FC<CardFrontProps> = React.memo(({ card, isReversed, grain = true }) => {
     const Icon = card.icon;
     const theme = THEMES[card.element] ?? FALLBACK;
 
@@ -136,7 +144,7 @@ export const CardFront: React.FC<CardFrontProps> = ({ card, isReversed }) => {
             style={{ background: PAPER }}
         >
             {/* 纸纹不随逆位翻转，翻的是牌面内容 */}
-            <div className="absolute inset-0 opacity-70" style={PAPER_GRAIN} />
+            {grain && <div className="absolute inset-0 opacity-70" style={PAPER_GRAIN} />}
 
             <div
                 className={`absolute inset-0 transition-transform duration-700 ${
@@ -169,10 +177,16 @@ export const CardFront: React.FC<CardFrontProps> = ({ card, isReversed }) => {
                         <Icon size={54} strokeWidth={1.1} style={{ color: theme.ink }} />
                     </div>
 
-                    {/* 底部牌名：一行衬线 + 一行极小的花色 */}
-                    <div className="text-center leading-none w-full">
+                    {/* 底部牌名：一行衬线 + 一行极小的花色；长牌名自适应微缩避免省略号截断 */}
+                    <div className="text-center leading-none w-full px-[2px]">
                         <div
-                            className="font-serif text-mini tracking-[0.04em] truncate font-medium"
+                            className={`font-serif tracking-[0.03em] font-medium leading-[1.15] whitespace-nowrap ${
+                                label.length > 16
+                                    ? 'text-[8.5px]'
+                                    : label.length > 13
+                                      ? 'text-[9.5px]'
+                                      : 'text-mini'
+                            }`}
                             style={{ color: 'var(--color-ink-strong)' }}
                         >
                             {label}
@@ -188,4 +202,5 @@ export const CardFront: React.FC<CardFrontProps> = ({ card, isReversed }) => {
             </div>
         </div>
     );
-};
+});
+CardFront.displayName = 'CardFront';

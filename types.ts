@@ -31,7 +31,5 @@ export interface Spread {
     description: string;
     cardCount: number;
     positions: SpreadPosition[];
-    layout: 'single' | 'row' | 'diamond';
+    layout: 'single' | 'row' | 'triad' | 'quad' | 'fork' | 'celtic';
 }
-
-export type GameState = 'intro' | 'spread_select' | 'shuffling' | 'picking' | 'reading';

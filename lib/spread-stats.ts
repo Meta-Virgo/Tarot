@@ -1,4 +1,4 @@
-import { CardInstance } from '../types';
+import type { CardInstance } from '../types';
 
 /**
  * 牌阵的结构摘要
@@ -102,4 +102,45 @@ export const statsLine = (stats: SpreadStats): string[] => {
     }
 
     return parts;
+};
+
+const ELEMENT_NOTE: Record<string, string> = {
+    Fire: 'Fire leads this spread — momentum, will, and decisive action carry the most weight.',
+    Water: 'Water leads this spread — intuition, emotional undercurrents, and honest feeling set the pace.',
+    Air: 'Air leads this spread — clarity, perspective, and the choices you name aloud shape what happens next.',
+    Earth: 'Earth leads this spread — patience, tangible craft, and steady boundaries anchor the outcome.',
+};
+
+/**
+ * 无 AI Key 时的本地结构化总览。
+ *
+ * 基于牌阵统计（正逆位分布 + 主导元素 + 大阿卡纳占比）生成一句克制的总结，
+ * 让未配置 DeepSeek Key 的访客也能完整走完"看单牌 → 看全局"的仪式。
+ */
+export const localSynthesisNote = (stats: SpreadStats): string => {
+    const parts: string[] = [];
+
+    if (stats.dominant && ELEMENT_NOTE[stats.dominant]) {
+        parts.push(ELEMENT_NOTE[stats.dominant]);
+    } else if (stats.elements.length > 1) {
+        parts.push(
+            `The spread balances ${stats.elements.map((e) => e.name).join(' and ')} — no single force dominates, so pacing matters more than pushing.`
+        );
+    }
+
+    if (stats.reversed === 0 && stats.total > 0) {
+        parts.push('All cards arrive upright, pointing to open movement with little hidden friction.');
+    } else if (stats.upright === 0 && stats.total > 0) {
+        parts.push('Every card turns inward (reversed), asking for quiet recalibration before acting.');
+    } else if (stats.reversed > 0) {
+        parts.push('Upright and reversed cards sit side by side: lean into what flows while naming what feels held back.');
+    }
+
+    if (stats.total >= 3 && stats.major / stats.total >= 0.6) {
+        parts.push('With Major Arcana carrying most of the spread, this touches a deeper turning point rather than a passing detail.');
+    } else if (stats.total >= 3 && stats.minor > 0 && stats.major === 0) {
+        parts.push('All cards are Minor Arcana — the levers here are practical and well within your day-to-day reach.');
+    }
+
+    return parts.join(' ');
 };
