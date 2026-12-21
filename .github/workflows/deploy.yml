@@ -36,6 +36,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Check release files and analytics
+        run: node check-publish.cjs tarot spread_completed
+
       - name: Deploy via rsync over SSH
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}

@@ -1,3 +1,4 @@
+import { trackCompletion } from './businessEvent';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { motion } from 'motion/react';
 import {
@@ -331,6 +332,7 @@ export default function TarotApp() {
                 const entry = createHistoryEntry(userQuestion, spread, next);
                 activeHistoryIdRef.current = entry.id;
                 setHistory(appendHistory(entry));
+                trackCompletion();
                 withViewTransition(() => {
                     setCurrentReading(0);
                     setMobileSheetOpen(true);
