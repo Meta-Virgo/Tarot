@@ -189,21 +189,20 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
                         className="absolute inset-0 backdrop-blur-[16px]"
                         style={{
                             background:
-                                'radial-gradient(circle at 76% 36%, rgba(245,246,251,0.95) 0%, rgba(236,239,248,0.96) 58%, rgba(227,232,244,0.97) 100%)',
+                                'radial-gradient(circle at 78% 65%, rgba(245,246,251,0.95) 0%, rgba(236,239,248,0.96) 58%, rgba(227,232,244,0.97) 100%)',
                         }}
                     />
 
-                    {/* 冷白 · 雾靛通透星轮背景（偏置 78%, 35% 构图，退居柔雾底纹） */}
+                    {/* 冷白 · 雾靛通透星轮背景（严格保持原壁纸 78.1%, 65.3% 坐标） */}
                     <motion.div
                         className="pointer-events-none absolute inset-0 overflow-hidden"
-                        initial={{ opacity: 0, scale: 0.95 }}
+                        initial={{ opacity: 0 }}
                         animate={{
-                            opacity: loading || isWholeLoading ? 0.52 : isWholeStage ? 0.34 : 0.28,
-                            scale: isWholeStage ? 1.03 : 1,
+                            opacity: loading || isWholeLoading ? 0.56 : isWholeStage ? 0.36 : 0.3,
                         }}
-                        exit={{ opacity: 0, scale: 0.96 }}
+                        exit={{ opacity: 0 }}
                         transition={{
-                            duration: reduceMotion ? 0.15 : 1.0,
+                            duration: reduceMotion ? 0.15 : 0.9,
                             ease: [0.16, 1, 0.3, 1],
                         }}
                     >

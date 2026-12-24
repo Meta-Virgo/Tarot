@@ -717,23 +717,23 @@ export default function TarotApp() {
     return (
         <>
         <div className="relative min-h-dvh bg-canvas text-slate-800 font-sans overflow-hidden">
-            {/* 全流程统一背景底幕：冷白·雾靛通透星轮（贯穿首屏至解读，不再跨页割裂） */}
+            {/* 全流程统一背景底幕：严格锁定原壁纸 (2000, 940) [78.1%, 65.3%] 坐标不乱平移 */}
             <div
                 className="fixed inset-0 z-0 pointer-events-none overflow-hidden"
                 style={{
                     background:
-                        'radial-gradient(circle at 76% 36%, #f5f6fb 0%, #eceff8 55%, #e3e8f4 100%)',
+                        'radial-gradient(circle at 78% 65%, #f5f6fb 0%, #eceff8 55%, #e3e8f4 100%)',
                 }}
             >
                 <div
-                    className={`h-full w-full transition-all duration-[1400ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                    className={`h-full w-full transition-opacity duration-[1200ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
                         phase === 'river'
-                            ? 'opacity-95 translate-x-0 scale-100'
+                            ? 'opacity-95'
                             : phase === 'reading'
-                              ? 'opacity-50 -translate-x-[22%] scale-[0.98]'
+                              ? 'opacity-52'
                               : phase === 'shuffle' || isAiLoading
-                                ? 'opacity-70 translate-x-0 scale-[1.03]'
-                                : 'opacity-58 translate-x-0 scale-100'
+                                ? 'opacity-72'
+                                : 'opacity-62'
                     }`}
                 >
                     <StarwheelBackdrop />
