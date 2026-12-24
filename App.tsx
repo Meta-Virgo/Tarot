@@ -819,51 +819,26 @@ export default function TarotApp() {
             {phase === 'river' && (
                 <div className="relative z-20 min-h-dvh flex flex-col justify-center px-6 md:px-16 lg:px-24 pt-20 pb-14 max-w-[1280px] mx-auto">
                     <div className="w-full max-w-[468px] space-y-7">
-                        <div className="space-y-3">
-                            <p className="text-micro tracking-[0.42em] text-[#636ca8] uppercase font-medium">Tarot Oracle · Celestial Observatory</p>
+                        <div className="relative space-y-3">
+                            <div
+                                className="pointer-events-none absolute -inset-x-10 -inset-y-6 -z-10"
+                                style={{
+                                    background:
+                                        'radial-gradient(closest-side, rgba(242,244,251,0.88) 0%, rgba(242,244,251,0.52) 65%, rgba(242,244,251,0) 100%)',
+                                }}
+                            />
+                            <p className="text-micro tracking-[0.42em] text-[#556199] uppercase font-medium">Tarot Oracle · Celestial Observatory</p>
                             <h2 className="font-serif text-display md:text-[34px] leading-[1.2] text-slate-800 tracking-[0.06em] font-light">
                                 What do you seek?
                             </h2>
-                            <p className="text-xs leading-relaxed text-slate-500 max-w-[380px]">
+                            <p className="text-xs leading-relaxed text-slate-600 max-w-[380px]">
                                 Hold a quiet question in mind, choose your deck, and draw from the Rider–Waite arcana.
                             </p>
                         </div>
 
-                        {/* 提问纸面卡片（去除违和亮紫光晕，与冷白雾靛星轮浑然一体） */}
+                        {/* 提问纸面卡片（预设问题在输入框正下方展开，绝不遮挡上方标题） */}
                         <div className="relative">
-                            <div
-                                className={`absolute bottom-full left-0 right-0 mb-2.5 flex flex-col items-start gap-1.5 ${
-                                    questionFocused && !userQuestion.trim()
-                                        ? 'pointer-events-auto'
-                                        : 'pointer-events-none'
-                                }`}
-                            >
-                                {PRESET_QUESTIONS.map((q, idx) => (
-                                    <button
-                                        key={q}
-                                        type="button"
-                                        tabIndex={questionFocused && !userQuestion.trim() ? 0 : -1}
-                                        onMouseDown={(e) => e.preventDefault()}
-                                        onClick={() => {
-                                            setUserQuestion(q);
-                                            questionRef.current?.focus();
-                                        }}
-                                        style={{
-                                            transitionDelay:
-                                                questionFocused && !userQuestion.trim() ? `${idx * 45}ms` : '0ms',
-                                        }}
-                                        className={`rounded-full border border-[#d8dfee] bg-[#fdfcff]/88 px-3.5 py-1.5 font-serif text-mini tracking-wide text-slate-600 backdrop-blur-md shadow-[0_6px_18px_-12px_rgba(55,67,117,0.22)] transition-all duration-300 ease-[var(--ease-reveal)] hover:bg-white hover:border-[#8fa0d4] hover:text-[#4b5d9e] hover:-translate-y-0.5 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/50 ${
-                                            questionFocused && !userQuestion.trim()
-                                                ? 'opacity-100 translate-y-0'
-                                                : 'opacity-0 translate-y-2'
-                                        }`}
-                                    >
-                                        {q}
-                                    </button>
-                                ))}
-                            </div>
-
-                            <div className="relative rounded-2xl border border-[#d5dced] bg-[#fdfcff]/86 px-5 pt-4 pb-3 backdrop-blur-xl shadow-[0_18px_46px_-26px_rgba(55,67,117,0.28)] transition-colors duration-300 focus-within:border-[#8fa0d4]">
+                            <div className="relative rounded-2xl border border-[#d5dced] bg-[#fdfcff]/90 px-5 pt-4 pb-3 backdrop-blur-xl shadow-[0_18px_46px_-26px_rgba(55,67,117,0.28)] transition-colors duration-300 focus-within:border-[#8fa0d4]">
                                 <AutoHeightTextarea
                                     ref={questionRef}
                                     rows={1}
@@ -931,6 +906,39 @@ export default function TarotApp() {
                                         </Button>
                                     </div>
                                 </div>
+                            </div>
+
+                            {/* 预设问题胶囊：优雅展开在提问框下方，不遮挡标题 */}
+                            <div
+                                className={`absolute top-full left-0 right-0 mt-3 flex flex-wrap items-center gap-2 ${
+                                    questionFocused && !userQuestion.trim()
+                                        ? 'pointer-events-auto'
+                                        : 'pointer-events-none'
+                                }`}
+                            >
+                                {PRESET_QUESTIONS.map((q, idx) => (
+                                    <button
+                                        key={q}
+                                        type="button"
+                                        tabIndex={questionFocused && !userQuestion.trim() ? 0 : -1}
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={() => {
+                                            setUserQuestion(q);
+                                            questionRef.current?.focus();
+                                        }}
+                                        style={{
+                                            transitionDelay:
+                                                questionFocused && !userQuestion.trim() ? `${idx * 45}ms` : '0ms',
+                                        }}
+                                        className={`rounded-full border border-[#d8dfee] bg-[#fdfcff]/92 px-3.5 py-1.5 font-serif text-mini tracking-wide text-slate-600 backdrop-blur-md shadow-[0_6px_18px_-12px_rgba(55,67,117,0.22)] transition-all duration-300 ease-[var(--ease-reveal)] hover:bg-white hover:border-[#8fa0d4] hover:text-[#4b5d9e] hover:-translate-y-0.5 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/50 ${
+                                            questionFocused && !userQuestion.trim()
+                                                ? 'opacity-100 translate-y-0'
+                                                : 'opacity-0 -translate-y-1.5'
+                                        }`}
+                                    >
+                                        {q}
+                                    </button>
+                                ))}
                             </div>
                         </div>
                     </div>
