@@ -185,24 +185,39 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
                     aria-label="Full tarot prophecy"
                 >
                     {/* 柔和雾感底幕 */}
-                    <div className="absolute inset-0 bg-canvas/94 backdrop-blur-[16px]" />
+                    <div
+                        className="absolute inset-0 backdrop-blur-[16px]"
+                        style={{
+                            background:
+                                'radial-gradient(circle at 76% 36%, rgba(245,246,251,0.95) 0%, rgba(236,239,248,0.96) 58%, rgba(227,232,244,0.97) 100%)',
+                        }}
+                    />
 
-                    {/* 冷白 · 雾靛通透星轮背景（偏置 78%, 35% 构图） */}
+                    {/* 冷白 · 雾靛通透星轮背景（偏置 78%, 35% 构图，退居柔雾底纹） */}
                     <motion.div
                         className="pointer-events-none absolute inset-0 overflow-hidden"
-                        initial={{ opacity: 0, scale: 0.94 }}
+                        initial={{ opacity: 0, scale: 0.95 }}
                         animate={{
-                            opacity: loading || isWholeLoading ? 0.72 : isWholeStage ? 0.56 : 0.44,
+                            opacity: loading || isWholeLoading ? 0.52 : isWholeStage ? 0.34 : 0.28,
                             scale: isWholeStage ? 1.03 : 1,
                         }}
                         exit={{ opacity: 0, scale: 0.96 }}
                         transition={{
-                            duration: reduceMotion ? 0.15 : 1.05,
+                            duration: reduceMotion ? 0.15 : 1.0,
                             ease: [0.16, 1, 0.3, 1],
                         }}
                     >
                         <StarwheelBackdrop />
                     </motion.div>
+
+                    {/* 中心羽化冷白纸幕：保障正文在星轮上方 100% 清晰易读 */}
+                    <div
+                        className="pointer-events-none absolute inset-0"
+                        style={{
+                            background:
+                                'radial-gradient(ellipse 68% 72% at 50% 50%, rgba(245,246,251,0.82) 0%, rgba(245,246,251,0.48) 55%, rgba(245,246,251,0) 100%)',
+                        }}
+                    />
 
                     {/* 右上角关闭按钮 */}
                     <button
@@ -215,9 +230,9 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
                         <X size={16} strokeWidth={1.7} />
                     </button>
 
-                    {/* 主舞台 */}
+                    {/* 主舞台（收紧纵向留白确保 800px 视口底部按钮完整露出） */}
                     <div className="relative z-10 h-full w-full overflow-y-auto custom-scrollbar">
-                        <div className="min-h-full flex flex-col items-center justify-center px-5 py-14 md:px-10">
+                        <div className="min-h-full flex flex-col items-center justify-center px-5 py-8 md:px-10 md:py-10">
                             {loading ? (
                                 /* ================= 首字等待态：仅在首段首 token 到达前显示 ================= */
                                 <motion.div

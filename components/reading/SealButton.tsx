@@ -17,8 +17,8 @@ interface SealButtonProps {
 /**
  * 瑞士极简星轨印章（方案 C）
  *
- * 黄金分割三层断弧轨道 + 三体微光公转星点 + 细准星 + 镂空四芒针芯。
- * 小尺寸下极度清晰克制，与全屏冷白雾靛大星轮（StarwheelBackdrop）形成繁简呼应。
+ * 使用原生 SVG <animateTransform> 驱动三层黄金分割断弧轨道差速旋转，
+ * 配色统一收束为星轮同源雾靛墨蓝 (#4b5d9e)。
  */
 export const SealButton: React.FC<SealButtonProps> = ({
     label = 'Reveal Prophecy',
@@ -42,21 +42,29 @@ export const SealButton: React.FC<SealButtonProps> = ({
                 className={cn(
                     'group relative flex items-center justify-center rounded-full',
                     compact ? 'h-[68px] w-[68px]' : 'h-[78px] w-[78px]',
-                    'bg-white/85 backdrop-blur-md border border-indigo-200/75',
+                    'bg-[#fdfcff]/90 backdrop-blur-md border border-[#c3cef0]/90',
                     'shadow-[0_10px_28px_-12px_rgba(75,93,158,0.34)]',
                     'transition-all duration-500 ease-[var(--ease-hover)]',
-                    'hover:border-indigo-400/80 hover:bg-white hover:shadow-[0_12px_34px_-10px_rgba(75,93,158,0.5)] hover:scale-[1.04] active:scale-95',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 focus-visible:ring-offset-2',
+                    'hover:border-[#6b7ec2] hover:bg-white hover:shadow-[0_12px_34px_-10px_rgba(75,93,158,0.48)] hover:scale-[1.04] active:scale-95',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/50 focus-visible:ring-offset-2',
                     loading && 'cursor-wait'
                 )}
             >
                 <svg
                     viewBox="0 0 240 240"
-                    className="pointer-events-none absolute inset-[3px] h-[calc(100%-6px)] w-[calc(100%-6px)] text-indigo-600/85"
+                    className="pointer-events-none absolute inset-[3px] h-[calc(100%-6px)] w-[calc(100%-6px)] text-[#4b5d9e]"
                     fill="none"
                 >
-                    {/* 外层断弧轨道 + 双星体（顺时针慢转） */}
-                    <g className={loading ? 'sw-seal-fast' : 'sw-seal-outer'}>
+                    {/* 外层断弧轨道 + 双星体（顺时针旋转） */}
+                    <g className="sw-seal-outer">
+                        <animateTransform
+                            attributeName="transform"
+                            type="rotate"
+                            from="0 120 120"
+                            to="360 120 120"
+                            dur={loading ? '10s' : '36s'}
+                            repeatCount="indefinite"
+                        />
                         <circle
                             cx="120"
                             cy="120"
@@ -72,8 +80,16 @@ export const SealButton: React.FC<SealButtonProps> = ({
                         <circle cx="228" cy="120" r="3.6" fill="currentColor" opacity="0.55" />
                     </g>
 
-                    {/* 中层断弧轨道 + 虚线细轨（逆时针慢转） */}
+                    {/* 中层断弧轨道 + 虚线细轨（逆时针旋转） */}
                     <g className="sw-seal-mid">
+                        <animateTransform
+                            attributeName="transform"
+                            type="rotate"
+                            from="360 120 120"
+                            to="0 120 120"
+                            dur={loading ? '7s' : '24s'}
+                            repeatCount="indefinite"
+                        />
                         <circle
                             cx="120"
                             cy="120"
@@ -93,12 +109,20 @@ export const SealButton: React.FC<SealButtonProps> = ({
                             strokeDasharray="2 7"
                             opacity="0.48"
                         />
-                        <circle cx="54.2" cy="158" r="4.8" stroke="currentColor" strokeWidth="2" fill="#ffffff" />
+                        <circle cx="54.2" cy="158" r="4.8" stroke="currentColor" strokeWidth="2" fill="#fdfcff" />
                         <circle cx="185.8" cy="82" r="3.8" fill="currentColor" opacity="0.82" />
                     </g>
 
                     {/* 内层细断弧与星点 */}
                     <g className="sw-seal-inner">
+                        <animateTransform
+                            attributeName="transform"
+                            type="rotate"
+                            from="0 120 120"
+                            to="360 120 120"
+                            dur={loading ? '5s' : '15s'}
+                            repeatCount="indefinite"
+                        />
                         <circle
                             cx="120"
                             cy="120"
@@ -124,21 +148,21 @@ export const SealButton: React.FC<SealButtonProps> = ({
                 {/* 中央镂空四芒针芯 / 加载态旋转光环 */}
                 {loading ? (
                     <motion.span
-                        className="relative z-10 block h-4 w-4 rounded-full border-[1.5px] border-indigo-200 border-t-indigo-600"
+                        className="relative z-10 block h-4 w-4 rounded-full border-[1.5px] border-[#c3cef0] border-t-[#4b5d9e]"
                         animate={{ rotate: 360 }}
                         transition={{ duration: 0.95, repeat: Infinity, ease: 'linear' }}
                     />
                 ) : (
                     <svg
                         viewBox="0 0 40 40"
-                        className="relative z-10 h-6 w-6 text-indigo-600 transition-transform duration-700 ease-[var(--ease-hover)] group-hover:rotate-45"
+                        className="relative z-10 h-6 w-6 text-[#4b5d9e] transition-transform duration-700 ease-[var(--ease-hover)] group-hover:rotate-45"
                         fill="none"
                     >
                         <path
                             d="M20 5 L22.8 17.2 L35 20 L22.8 22.8 L20 35 L17.2 22.8 L5 20 L17.2 17.2 Z"
                             stroke="currentColor"
                             strokeWidth="1.35"
-                            fill="#ffffff"
+                            fill="#fdfcff"
                         />
                         <circle cx="20" cy="20" r="2.2" fill="currentColor" />
                     </svg>
@@ -146,7 +170,7 @@ export const SealButton: React.FC<SealButtonProps> = ({
             </button>
 
             <div className="text-center space-y-0.5">
-                <div className="text-[10.5px] font-semibold uppercase tracking-[0.24em] text-indigo-600">
+                <div className="text-[10.5px] font-semibold uppercase tracking-[0.24em] text-[#4b5d9e]">
                     {label}
                 </div>
                 {hint && (

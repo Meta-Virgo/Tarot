@@ -48,7 +48,9 @@ import {
     type ReadingErrorCode,
 } from './services/deepseekService';
 import { CardStage, type EntryRect, type Phase } from './components/stage/CardStage';
-import { DriftWall } from './components/stage/DriftWall';
+import { SealButton } from '@/components/reading/SealButton';
+import { StarwheelBackdrop } from '@/components/reading/StarwheelBackdrop';
+import { WholeReading } from '@/components/reading/WholeReading';
 import type { Vp } from './components/stage/layouts';
 import { AutoHeightTextarea } from '@/components/ui/auto-height-textarea';
 import { Toaster, notify } from '@/components/ui/toast';
@@ -75,9 +77,6 @@ import {
     SheetTitle,
     SheetDescription,
 } from '@/components/ui/sheet';
-import { SealButton } from '@/components/reading/SealButton';
-import { StarwheelBackdrop } from '@/components/reading/StarwheelBackdrop';
-import { WholeReading } from '@/components/reading/WholeReading';
 import { withViewTransition } from '@/lib/view-transition';
 import { spreadStats, statsLine, localSynthesisNote } from '@/lib/spread-stats';
 import { shuffleArray } from '@/lib/shuffle';
@@ -286,6 +285,7 @@ export default function TarotApp() {
         setWholeReading('');
         setWholeError(null);
         setShowWhole(false);
+        setSpreadHoverId(null);
         activeHistoryIdRef.current = null;
         setPhase('shuffle');
 
@@ -717,65 +717,61 @@ export default function TarotApp() {
     return (
         <>
         <div className="relative min-h-dvh bg-canvas text-slate-800 font-sans overflow-hidden">
-            {/* 背景氛围 */}
-            <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
-                <div className="absolute top-[-10%] left-[10%] w-[120vw] md:w-[70vw] h-[120vw] md:h-[70vw] bg-indigo-100/40 rounded-full blur-[80px] md:blur-[120px]" />
-                <div className="absolute bottom-[-10%] right-[5%] w-[100vw] md:w-[60vw] h-[100vw] md:h-[60vw] bg-violet-100/40 rounded-full blur-[60px] md:blur-[100px]" />
+            {/* 全流程统一背景底幕：冷白·雾靛通透星轮（贯穿首屏至解读，不再跨页割裂） */}
+            <div
+                className="fixed inset-0 z-0 pointer-events-none overflow-hidden"
+                style={{
+                    background:
+                        'radial-gradient(circle at 76% 36%, #f5f6fb 0%, #eceff8 55%, #e3e8f4 100%)',
+                }}
+            >
+                <div
+                    className={`h-full w-full transition-all duration-[1400ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                        phase === 'river'
+                            ? 'opacity-95 translate-x-0 scale-100'
+                            : phase === 'reading'
+                              ? 'opacity-50 -translate-x-[22%] scale-[0.98]'
+                              : phase === 'shuffle' || isAiLoading
+                                ? 'opacity-70 translate-x-0 scale-[1.03]'
+                                : 'opacity-58 translate-x-0 scale-100'
+                    }`}
+                >
+                    <StarwheelBackdrop />
+                </div>
             </div>
 
-            {/* 阶段一：平面牌墙 */}
-            {phase === 'river' && (
-                <>
-                    <div
-                        className="absolute inset-0 z-0 pointer-events-none"
-                        style={{
-                            background:
-                                'radial-gradient(120% 92% at 50% 42%, var(--color-canvas-deep) 0%, var(--color-canvas-mid) 62%, var(--color-canvas-edge) 100%)',
-                        }}
-                    />
-                    <DriftWall deck={DECKS.full} vp={vp} flipKey={useFullDeck} />
-                    <div className="absolute inset-x-0 top-0 h-[13vh] z-10 pointer-events-none bg-gradient-to-b from-canvas-deep to-transparent" />
-                    <div className="absolute inset-x-0 bottom-0 h-[13vh] z-10 pointer-events-none bg-gradient-to-t from-canvas-deep to-transparent" />
-                </>
-            )}
-
-            {/* 阶段二~五：卡片舞台（底层辅以冷白雾靛星轮呼吸背景） */}
+            {/* 阶段二~五：卡片舞台 */}
             {phase !== 'river' && (
-                <>
-                    <div
-                        className={`fixed inset-0 z-0 pointer-events-none overflow-hidden transition-all duration-[1800ms] ease-out ${
-                            phase === 'shuffle' || isAiLoading
-                                ? 'opacity-65 scale-[1.03]'
-                                : 'opacity-40 scale-100'
-                        }`}
-                    >
-                        <StarwheelBackdrop />
-                    </div>
-                    <CardStage
-                        deck={deck}
-                        phase={phase}
-                        spread={spread}
-                        vp={vp}
-                        reserved={reserved}
-                        chosen={chosen}
-                        onPick={handleStageClick}
-                        entryRects={entryRects}
-                        shiftX={stageShiftX}
-                        shiftY={stageShiftY}
-                        slotTopBound={topBarBottom}
-                        selectedUuid={activeReading?.uuid ?? null}
-                    />
-                </>
+                <CardStage
+                    deck={deck}
+                    phase={phase}
+                    spread={spread}
+                    vp={vp}
+                    reserved={reserved}
+                    chosen={chosen}
+                    onPick={handleStageClick}
+                    entryRects={entryRects}
+                    shiftX={stageShiftX}
+                    shiftY={stageShiftY}
+                    slotTopBound={topBarBottom}
+                    selectedUuid={activeReading?.uuid ?? null}
+                />
             )}
 
             {/* 顶栏 */}
             <header ref={topBarRef} className="fixed top-0 inset-x-0 z-40 px-4 md:px-6 py-5 flex items-center justify-between">
                 <div className="flex items-center gap-2 min-w-[80px]">
-                    {(phase === 'spread' || phase === 'pick') && (
+                    {(phase === 'spread' || phase === 'pick' || phase === 'reading') && (
                         <button
-                            onClick={handleBack}
-                            aria-label={phase === 'pick' ? 'Back to spread selection' : 'Back to question'}
-                            className="w-9 h-9 flex items-center justify-center rounded-full border border-white bg-white/60 text-slate-500 hover:text-indigo-600 hover:bg-white transition-all duration-300 backdrop-blur-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60"
+                            onClick={phase === 'reading' ? resetGame : handleBack}
+                            aria-label={
+                                phase === 'reading'
+                                    ? 'Start a new reading'
+                                    : phase === 'pick'
+                                      ? 'Back to spread selection'
+                                      : 'Back to question'
+                            }
+                            className="w-9 h-9 flex items-center justify-center rounded-full border border-[#d8dfee] bg-[#fdfcff]/75 text-slate-500 hover:text-[#4b5d9e] hover:border-[#b5c2e6] hover:bg-white transition-all duration-300 backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/50"
                         >
                             <ArrowLeft size={16} />
                         </button>
@@ -783,7 +779,7 @@ export default function TarotApp() {
                 </div>
                 <button onClick={resetGame} className="flex flex-col items-center group">
                     <h1 className="text-base md:text-lg font-serif text-slate-700 tracking-[0.34em] font-light">ORACLE</h1>
-                    <div className="w-0 group-hover:w-full h-[1px] bg-indigo-300 mt-1.5 transition-all duration-500" />
+                    <div className="w-0 group-hover:w-full h-[1px] bg-[#6b7ec2]/70 mt-1.5 transition-all duration-500" />
                 </button>
                 <div className="flex items-center justify-end gap-2 min-w-[80px]">
                     <button
@@ -819,63 +815,55 @@ export default function TarotApp() {
                 </div>
             </header>
 
-            {/* ================= 阶段一 UI ================= */}
+            {/* ================= 阶段一 UI（与右上 78%, 35% 星轮完美呼应的非对称编辑构图） ================= */}
             {phase === 'river' && (
-                <div className="relative z-20 min-h-dvh flex flex-col items-center justify-end px-6 pb-16 md:pb-20">
-                    <div className="relative mt-[24vh] mb-auto text-center">
-                        <div
-                            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[300px] md:w-[900px] md:h-[420px] pointer-events-none"
-                            style={{
-                                background:
-                                    'radial-gradient(closest-side, rgba(238,242,251,0.99) 0%, rgba(238,242,251,0.97) 52%, rgba(238,242,251,0.72) 76%, rgba(238,242,251,0) 100%)',
-                            }}
-                        />
-                        <p className="relative text-micro tracking-[0.45em] md:tracking-[0.55em] text-slate-500 uppercase mb-4">Tarot Oracle</p>
-                        <h2
-                            className="relative font-serif text-display md:text-display-lg text-slate-800 tracking-[0.14em] md:tracking-[0.18em] font-light"
-                            style={{ textShadow: '0 0 26px rgba(238,242,251,0.95)' }}
-                        >
-                            WHAT DO YOU SEEK?
-                        </h2>
-                    </div>
-
-                    <div className="relative w-full max-w-[476px]">
-                        <div
-                            className={`absolute bottom-full left-0 right-0 mb-3 flex flex-col items-start gap-1.5 ${
-                                questionFocused && !userQuestion.trim()
-                                    ? 'pointer-events-auto'
-                                    : 'pointer-events-none'
-                            }`}
-                        >
-                            {PRESET_QUESTIONS.map((q, idx) => (
-                                <button
-                                    key={q}
-                                    type="button"
-                                    tabIndex={questionFocused && !userQuestion.trim() ? 0 : -1}
-                                    onMouseDown={(e) => e.preventDefault()}
-                                    onClick={() => {
-                                        setUserQuestion(q);
-                                        questionRef.current?.focus();
-                                    }}
-                                    style={{
-                                        transitionDelay:
-                                            questionFocused && !userQuestion.trim() ? `${idx * 45}ms` : '0ms',
-                                    }}
-                                    className={`rounded-full border border-white/90 bg-white/78 px-3.5 py-1.5 font-serif text-mini tracking-wide text-slate-600 backdrop-blur-md shadow-[0_8px_22px_-14px_rgba(30,41,59,0.22)] transition-all duration-300 ease-[var(--ease-reveal)] hover:bg-white hover:border-indigo-200/80 hover:text-indigo-600 hover:-translate-y-0.5 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 ${
-                                        questionFocused && !userQuestion.trim()
-                                            ? 'opacity-100 translate-y-0'
-                                            : 'opacity-0 translate-y-2'
-                                    }`}
-                                >
-                                    {q}
-                                </button>
-                            ))}
+                <div className="relative z-20 min-h-dvh flex flex-col justify-center px-6 md:px-16 lg:px-24 pt-20 pb-14 max-w-[1280px] mx-auto">
+                    <div className="w-full max-w-[468px] space-y-7">
+                        <div className="space-y-3">
+                            <p className="text-micro tracking-[0.42em] text-[#636ca8] uppercase font-medium">Tarot Oracle · Celestial Observatory</p>
+                            <h2 className="font-serif text-display md:text-[34px] leading-[1.2] text-slate-800 tracking-[0.06em] font-light">
+                                What do you seek?
+                            </h2>
+                            <p className="text-xs leading-relaxed text-slate-500 max-w-[380px]">
+                                Hold a quiet question in mind, choose your deck, and draw from the Rider–Waite arcana.
+                            </p>
                         </div>
 
-                        {/* 带柔和冷紫光晕的提问框 */}
+                        {/* 提问纸面卡片（去除违和亮紫光晕，与冷白雾靛星轮浑然一体） */}
                         <div className="relative">
-                            <div className="absolute -inset-1.5 rounded-[30px] bg-gradient-to-r from-indigo-200/75 via-violet-100/45 to-white/10 blur-xl pointer-events-none" />
-                            <div className="relative rounded-[22px] border border-white bg-white/92 px-5 pt-[18px] pb-3 backdrop-blur-xl shadow-[0_18px_46px_-24px_rgba(15,23,42,0.3)] transition-colors duration-300 focus-within:border-indigo-100">
+                            <div
+                                className={`absolute bottom-full left-0 right-0 mb-2.5 flex flex-col items-start gap-1.5 ${
+                                    questionFocused && !userQuestion.trim()
+                                        ? 'pointer-events-auto'
+                                        : 'pointer-events-none'
+                                }`}
+                            >
+                                {PRESET_QUESTIONS.map((q, idx) => (
+                                    <button
+                                        key={q}
+                                        type="button"
+                                        tabIndex={questionFocused && !userQuestion.trim() ? 0 : -1}
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={() => {
+                                            setUserQuestion(q);
+                                            questionRef.current?.focus();
+                                        }}
+                                        style={{
+                                            transitionDelay:
+                                                questionFocused && !userQuestion.trim() ? `${idx * 45}ms` : '0ms',
+                                        }}
+                                        className={`rounded-full border border-[#d8dfee] bg-[#fdfcff]/88 px-3.5 py-1.5 font-serif text-mini tracking-wide text-slate-600 backdrop-blur-md shadow-[0_6px_18px_-12px_rgba(55,67,117,0.22)] transition-all duration-300 ease-[var(--ease-reveal)] hover:bg-white hover:border-[#8fa0d4] hover:text-[#4b5d9e] hover:-translate-y-0.5 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/50 ${
+                                            questionFocused && !userQuestion.trim()
+                                                ? 'opacity-100 translate-y-0'
+                                                : 'opacity-0 translate-y-2'
+                                        }`}
+                                    >
+                                        {q}
+                                    </button>
+                                ))}
+                            </div>
+
+                            <div className="relative rounded-2xl border border-[#d5dced] bg-[#fdfcff]/86 px-5 pt-4 pb-3 backdrop-blur-xl shadow-[0_18px_46px_-26px_rgba(55,67,117,0.28)] transition-colors duration-300 focus-within:border-[#8fa0d4]">
                                 <AutoHeightTextarea
                                     ref={questionRef}
                                     rows={1}
@@ -902,12 +890,12 @@ export default function TarotApp() {
                                     style={{ height: 24 }}
                                 />
 
-                                <div className="mt-2.5 flex items-center justify-between gap-2">
+                                <div className="mt-3 flex items-center justify-between gap-2 pt-2 border-t border-[#e8ecf6]">
                                     <Button
                                         variant="ghost"
                                         size="sm"
                                         onClick={() => setUseFullDeck((v) => !v)}
-                                        className="h-7 px-2 text-mini font-normal text-slate-600"
+                                        className="h-7 px-2 text-mini font-normal text-slate-600 hover:text-[#4b5d9e]"
                                     >
                                         <Layers size={12} strokeWidth={1.6} />
                                         {useFullDeck ? 'Full deck · 78 cards' : 'Major Arcana · 22 cards'}
@@ -933,10 +921,10 @@ export default function TarotApp() {
                                             size="icon"
                                             onClick={startShuffle}
                                             aria-label="Send question and begin"
-                                            className={`group h-9 w-9 ${
+                                            className={`group h-9 w-9 rounded-full transition-colors ${
                                                 userQuestion.trim()
-                                                    ? 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700'
-                                                    : 'bg-indigo-500/75 text-white border-transparent shadow-none hover:bg-indigo-600'
+                                                    ? 'bg-[#4b5d9e] text-white border-[#4b5d9e] hover:bg-[#3d4e8a]'
+                                                    : 'bg-[#5c6fae] text-white border-transparent shadow-none hover:bg-[#4b5d9e]'
                                             }`}
                                         >
                                             <SendHorizontal size={14} strokeWidth={1.8} className="translate-x-[0.5px] transition-transform duration-300 group-hover:translate-x-[2px]" />
@@ -1018,7 +1006,7 @@ export default function TarotApp() {
 
                 const ReadingPanel = (
                     <div
-                        className={`vt-reading-panel bg-white/92 backdrop-blur-2xl border border-white shadow-[0_24px_70px_-30px_rgba(15,23,42,0.3)] flex flex-col ${
+                        className={`vt-reading-panel bg-[#fdfcff]/80 backdrop-blur-2xl border border-[#d8dfee]/85 shadow-[0_24px_70px_-30px_rgba(55,67,117,0.24)] flex flex-col ${
                             vp.mobile
                                 ? 'h-[66dvh] rounded-t-3xl rounded-b-none p-5 pb-[max(1.1rem,env(safe-area-inset-bottom))]'
                                 : 'h-[620px] rounded-3xl p-6'

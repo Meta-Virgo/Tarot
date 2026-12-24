@@ -21,9 +21,9 @@ interface StarwheelBackdropProps {
 /**
  * 冷白 · 雾靛通透星轮背景（Starwheel Astrolabe）
  *
- * 1:1 复刻原版偏置构图（圆心位于 78.1%, 35.0%），包含 5 层独立差速旋转：
- * Grid (-0.005) / Calendar (+0.01) / Compass (-0.02) / Cover (-0.03) / Star (+0.05)
- * 配色严格适配 tarot.monocanto.com 的冷白淡紫画布（#f3f4f8）。
+ * 1:1 复刻原版偏置构图（圆心 78.1%, 35.0%），使用原生 SVG <animateTransform>
+ * 驱动 5 层独立差速旋转，避免 CSS transform-box/origin 兼容问题或误冻结：
+ * Grid (-110s) / Calendar (+68s) / Compass (-44s) / Cover (-32s) / Star (+16s)
  */
 export const StarwheelBackdrop: React.FC<StarwheelBackdropProps> = React.memo(({ className }) => {
     const uid = useId().replace(/:/g, '');
@@ -53,10 +53,18 @@ export const StarwheelBackdrop: React.FC<StarwheelBackdropProps> = React.memo(({
                 </mask>
             </defs>
 
-            {/* 原版偏置圆心 (78.1%, 35.0%)，左侧自然留白承接牌阵与叙事文案 */}
+            {/* 原版偏置圆心 (78.1%, 35.0%) */}
             <g transform="translate(750, 189)">
                 {/* Layer 1: 大半径极坐标经纬星网 + 外轨游弋四芒星 */}
                 <g className="sw-layer-grid">
+                    <animateTransform
+                        attributeName="transform"
+                        type="rotate"
+                        from="360 0 0"
+                        to="0 0 0"
+                        dur="120s"
+                        repeatCount="indefinite"
+                    />
                     <circle cx="0" cy="0" r="680" stroke="#8a92ad" strokeWidth="0.65" opacity="0.28" />
                     <circle cx="0" cy="0" r="560" stroke="#8a92ad" strokeWidth="0.7" opacity="0.32" />
                     <circle cx="0" cy="0" r="450" stroke="#8a92ad" strokeWidth="1.05" opacity="0.52" />
@@ -92,6 +100,14 @@ export const StarwheelBackdrop: React.FC<StarwheelBackdropProps> = React.memo(({
 
                 {/* Layer 2: 罗马数字历法刻度环 + 十二宫细字环 */}
                 <g className="sw-layer-calendar">
+                    <animateTransform
+                        attributeName="transform"
+                        type="rotate"
+                        from="0 0 0"
+                        to="360 0 0"
+                        dur="72s"
+                        repeatCount="indefinite"
+                    />
                     <circle cx="0" cy="0" r="306" stroke="#8a92ad" strokeWidth="0.9" opacity="0.55" />
                     <circle cx="0" cy="0" r="276" stroke="#8a92ad" strokeWidth="0.8" opacity="0.5" />
                     <circle cx="0" cy="0" r="244" stroke="#8a92ad" strokeWidth="0.55" strokeDasharray="2.5 4" opacity="0.45" />
@@ -144,6 +160,14 @@ export const StarwheelBackdrop: React.FC<StarwheelBackdropProps> = React.memo(({
 
                 {/* Layer 3: 偏心天窗内旋转的星座星图与闪烁微光星点 */}
                 <g className="sw-layer-compass">
+                    <animateTransform
+                        attributeName="transform"
+                        type="rotate"
+                        from="360 0 0"
+                        to="0 0 0"
+                        dur="46s"
+                        repeatCount="indefinite"
+                    />
                     <circle cx="0" cy="0" r="172" fill="#f1f3fa" opacity="0.94" />
                     {CONSTELLATION_EDGES.map(([a, b], idx) => (
                         <line
@@ -164,13 +188,28 @@ export const StarwheelBackdrop: React.FC<StarwheelBackdropProps> = React.memo(({
                             cy={y}
                             r={i % 4 === 0 ? '2.4' : '1.4'}
                             fill="#636ca8"
-                            className={`sw-twinkle-${(i % 3) + 1}`}
-                        />
+                        >
+                            <animate
+                                attributeName="opacity"
+                                values="0.22;0.94;0.22"
+                                dur={`${2.6 + (i % 3) * 1.1}s`}
+                                begin={`${(i % 4) * 0.45}s`}
+                                repeatCount="indefinite"
+                            />
+                        </circle>
                     ))}
                 </g>
 
                 {/* Layer 4: 偏心雾靛珐琅新月遮罩 + 哥特镂空四方位耳饰 */}
                 <g className="sw-layer-cover" filter={`url(#${shadowId})`}>
+                    <animateTransform
+                        attributeName="transform"
+                        type="rotate"
+                        from="360 0 0"
+                        to="0 0 0"
+                        dur="34s"
+                        repeatCount="indefinite"
+                    />
                     <g mask={`url(#${maskId})`}>
                         <circle cx="0" cy="0" r="164" fill={`url(#${enamelId})`} stroke="#c3cef0" strokeWidth="1.4" />
                         <g opacity="0.28">
@@ -199,7 +238,6 @@ export const StarwheelBackdrop: React.FC<StarwheelBackdropProps> = React.memo(({
                         <circle cx="0" cy="0" r="153" stroke="#c3cef0" strokeWidth="0.7" opacity="0.75" />
                     </g>
 
-                    {/* 偏心内窗描边与柔和内投影 */}
                     <circle cx="38" cy="6" r="102" stroke="#c3cef0" strokeWidth="1.4" opacity="0.9" />
                     <circle cx="38" cy="6" r="106" stroke="#374375" strokeWidth="4" opacity="0.16" />
 
@@ -244,6 +282,14 @@ export const StarwheelBackdrop: React.FC<StarwheelBackdropProps> = React.memo(({
                     {/* Layer 5: 偏心天窗核心旋转星核 */}
                     <g transform="translate(38, 6)">
                         <g className="sw-layer-star">
+                            <animateTransform
+                                attributeName="transform"
+                                type="rotate"
+                                from="0 0 0"
+                                to="360 0 0"
+                                dur="18s"
+                                repeatCount="indefinite"
+                            />
                             <circle cx="0" cy="0" r="28" stroke="#636ca8" strokeWidth="0.65" strokeDasharray="2.5 4" opacity="0.5" />
                             <path
                                 d="M0 -24 L4.2 -4.2 L24 0 L4.2 4.2 L0 24 L-4.2 4.2 L-24 0 L-4.2 -4.2 Z"
