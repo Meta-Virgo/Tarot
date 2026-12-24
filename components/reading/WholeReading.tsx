@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowLeft, ArrowRight, RefreshCw, RotateCcw, Sparkles, X } from 'lucide-react';
 import { CardFront } from '../Card';
+import { StarwheelBackdrop } from './StarwheelBackdrop';
 import { TextReveal, TextShimmer } from '@/components/ui/text-effect';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -44,108 +45,6 @@ const toParagraphs = (text: string): string[] =>
 
 const FOCUSABLE_SELECTOR =
     'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-/**
- * 宏大古典天文星盘大魔法阵（全屏背景）
- */
-const GrandMagicCircle: React.FC = React.memo(() => (
-    <div className="relative h-full w-full text-indigo-500">
-        {/* 外环：60 刻度黄道环 + 12 宫径向星轨 */}
-        <svg
-            viewBox="0 0 600 600"
-            className="absolute inset-0 h-full w-full animate-spin-ultra-slow"
-            fill="none"
-        >
-            <circle cx="300" cy="300" r="292" stroke="currentColor" strokeWidth="0.9" opacity="0.55" />
-            <circle cx="300" cy="300" r="282" stroke="currentColor" strokeWidth="0.5" opacity="0.4" />
-            <circle cx="300" cy="300" r="244" stroke="currentColor" strokeWidth="0.75" opacity="0.6" />
-            <circle cx="300" cy="300" r="236" stroke="currentColor" strokeWidth="0.45" strokeDasharray="3 5" opacity="0.55" />
-
-            {Array.from({ length: 60 }).map((_, i) => (
-                <line
-                    key={`tick-${i}`}
-                    x1="300"
-                    y1="8"
-                    x2="300"
-                    y2={i % 5 === 0 ? '24' : '15'}
-                    stroke="currentColor"
-                    strokeWidth={i % 5 === 0 ? '1' : '0.5'}
-                    opacity={i % 5 === 0 ? '0.75' : '0.35'}
-                    transform={`rotate(${i * 6} 300 300)`}
-                />
-            ))}
-
-            {Array.from({ length: 12 }).map((_, i) => (
-                <g key={`house-${i}`} transform={`rotate(${i * 30} 300 300)`}>
-                    <line x1="300" y1="56" x2="300" y2="112" stroke="currentColor" strokeWidth="0.55" opacity="0.45" />
-                    <circle cx="300" cy="40" r={i % 3 === 0 ? '4.5' : '2.4'} stroke="currentColor" strokeWidth="0.75" opacity="0.7" />
-                    {i % 3 === 0 && <circle cx="300" cy="40" r="1.4" fill="currentColor" opacity="0.7" />}
-                </g>
-            ))}
-        </svg>
-
-        {/* 中环：四方位月相 + 交错几何星阵（反向慢转） */}
-        <svg
-            viewBox="0 0 600 600"
-            className="absolute inset-0 h-full w-full animate-spin-reverse-slower"
-            fill="none"
-        >
-            <circle cx="300" cy="300" r="196" stroke="currentColor" strokeWidth="0.8" opacity="0.55" />
-            <circle cx="300" cy="300" r="184" stroke="currentColor" strokeWidth="0.5" strokeDasharray="2 6" opacity="0.6" />
-            <circle cx="300" cy="300" r="138" stroke="currentColor" strokeWidth="0.6" opacity="0.45" />
-
-            <rect x="162" y="162" width="276" height="276" stroke="currentColor" strokeWidth="0.65" opacity="0.48" />
-            <rect
-                x="162"
-                y="162"
-                width="276"
-                height="276"
-                stroke="currentColor"
-                strokeWidth="0.65"
-                opacity="0.48"
-                transform="rotate(45 300 300)"
-            />
-
-            <polygon points="300,104 470,398 130,398" stroke="currentColor" strokeWidth="0.55" opacity="0.35" />
-            <polygon points="300,496 470,202 130,202" stroke="currentColor" strokeWidth="0.55" opacity="0.35" />
-
-            {[0, 90, 180, 270].map((deg, idx) => (
-                <g key={`moon-${deg}`} transform={`rotate(${deg} 300 300) translate(300, 104)`}>
-                    <circle cx="0" cy="0" r="16" stroke="currentColor" strokeWidth="0.7" opacity="0.65" />
-                    <circle cx="0" cy="0" r="11" stroke="currentColor" strokeWidth="0.45" strokeDasharray="2 2" opacity="0.5" />
-                    {idx === 0 && <circle cx="0" cy="0" r="5" fill="currentColor" opacity="0.55" />}
-                    {idx === 1 && <path d="M-2 -5 A5 5 0 1 0 -2 5 A3.5 3.5 0 1 1 -2 -5 Z" fill="currentColor" opacity="0.65" />}
-                    {idx === 2 && <circle cx="0" cy="0" r="5" stroke="currentColor" strokeWidth="0.9" opacity="0.65" />}
-                    {idx === 3 && <path d="M2 -5 A5 5 0 1 1 2 5 A3.5 3.5 0 1 0 2 -5 Z" fill="currentColor" opacity="0.65" />}
-                </g>
-            ))}
-        </svg>
-
-        {/* 内环：呼吸星印核心 */}
-        <svg
-            viewBox="0 0 600 600"
-            className="absolute inset-0 h-full w-full animate-breathing"
-            fill="none"
-        >
-            <circle cx="300" cy="300" r="88" stroke="currentColor" strokeWidth="0.7" opacity="0.55" />
-            <path
-                d="M300 212 L316 284 L388 300 L316 316 L300 388 L284 316 L212 300 L284 284 Z"
-                stroke="currentColor"
-                strokeWidth="0.85"
-                opacity="0.65"
-            />
-            <path
-                d="M300 236 L310 290 L364 300 L310 310 L300 364 L290 310 L236 300 L290 290 Z"
-                stroke="currentColor"
-                strokeWidth="0.65"
-                transform="rotate(45 300 300)"
-                opacity="0.45"
-            />
-            <circle cx="300" cy="300" r="5" fill="currentColor" opacity="0.55" />
-        </svg>
-    </div>
-));
-GrandMagicCircle.displayName = 'GrandMagicCircle';
 
 /**
  * 全屏渐进式神谕剧场（支持 SSE 流式渐进解锁、终章失败独立重试与无障碍焦点管理）
@@ -288,25 +187,21 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
                     {/* 柔和雾感底幕 */}
                     <div className="absolute inset-0 bg-canvas/94 backdrop-blur-[16px]" />
 
-                    {/* 宏大天文星盘大魔法阵 */}
+                    {/* 冷白 · 雾靛通透星轮背景（偏置 78%, 35% 构图） */}
                     <motion.div
-                        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
-                        style={{
-                            width: 'min(142vw, 142vh)',
-                            height: 'min(142vw, 142vh)',
-                        }}
-                        initial={{ opacity: 0, scale: 0.72 }}
+                        className="pointer-events-none absolute inset-0 overflow-hidden"
+                        initial={{ opacity: 0, scale: 0.94 }}
                         animate={{
-                            opacity: loading || isWholeLoading ? 0.36 : isWholeStage ? 0.26 : 0.19,
-                            scale: isWholeStage ? 1.04 : 1,
+                            opacity: loading || isWholeLoading ? 0.72 : isWholeStage ? 0.56 : 0.44,
+                            scale: isWholeStage ? 1.03 : 1,
                         }}
-                        exit={{ opacity: 0, scale: 0.72 }}
+                        exit={{ opacity: 0, scale: 0.96 }}
                         transition={{
-                            duration: reduceMotion ? 0.15 : 1.0,
+                            duration: reduceMotion ? 0.15 : 1.05,
                             ease: [0.16, 1, 0.3, 1],
                         }}
                     >
-                        <GrandMagicCircle />
+                        <StarwheelBackdrop />
                     </motion.div>
 
                     {/* 右上角关闭按钮 */}

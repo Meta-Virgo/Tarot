@@ -448,3 +448,52 @@
         animation: none !important;
     }
 }
+
+/* ---------------- Starwheel 星轮与瑞士极简星轨印章动效 ---------------- */
+
+@keyframes swSpinCW {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+@keyframes swSpinCCW {
+    from { transform: rotate(360deg); }
+    to { transform: rotate(0deg); }
+}
+
+@keyframes swTwinkle {
+    0%, 100% { opacity: 0.22; }
+    50% { opacity: 0.94; }
+}
+
+.sw-layer-grid     { transform-origin: 0px 0px; animation: swSpinCCW 260s linear infinite; }
+.sw-layer-calendar { transform-origin: 0px 0px; animation: swSpinCW  130s linear infinite; }
+.sw-layer-compass  { transform-origin: 0px 0px; animation: swSpinCCW  65s linear infinite; }
+.sw-layer-cover    { transform-origin: 0px 0px; animation: swSpinCCW  43s linear infinite; }
+.sw-layer-star     { transform-origin: 0px 0px; animation: swSpinCW   26s linear infinite; }
+
+.sw-twinkle-1 { animation: swTwinkle 3.1s ease-in-out infinite; }
+.sw-twinkle-2 { animation: swTwinkle 4.5s ease-in-out 1.2s infinite; }
+.sw-twinkle-3 { animation: swTwinkle 2.7s ease-in-out 0.6s infinite; }
+
+.sw-seal-outer { transform-origin: 120px 120px; animation: swSpinCW  54s linear infinite; }
+.sw-seal-fast  { transform-origin: 120px 120px; animation: swSpinCW  14s linear infinite; }
+.sw-seal-mid   { transform-origin: 120px 120px; animation: swSpinCCW 34s linear infinite; }
+.sw-seal-inner { transform-origin: 120px 120px; animation: swSpinCW  22s linear infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+    .sw-layer-grid,
+    .sw-layer-calendar,
+    .sw-layer-compass,
+    .sw-layer-cover,
+    .sw-layer-star,
+    .sw-twinkle-1,
+    .sw-twinkle-2,
+    .sw-twinkle-3,
+    .sw-seal-outer,
+    .sw-seal-fast,
+    .sw-seal-mid,
+    .sw-seal-inner {
+        animation: none !important;
+    }
+}

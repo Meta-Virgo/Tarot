@@ -76,6 +76,7 @@ import {
     SheetDescription,
 } from '@/components/ui/sheet';
 import { SealButton } from '@/components/reading/SealButton';
+import { StarwheelBackdrop } from '@/components/reading/StarwheelBackdrop';
 import { WholeReading } from '@/components/reading/WholeReading';
 import { withViewTransition } from '@/lib/view-transition';
 import { spreadStats, statsLine, localSynthesisNote } from '@/lib/spread-stats';
@@ -738,22 +739,33 @@ export default function TarotApp() {
                 </>
             )}
 
-            {/* 阶段二~五：卡片舞台 */}
+            {/* 阶段二~五：卡片舞台（底层辅以冷白雾靛星轮呼吸背景） */}
             {phase !== 'river' && (
-                <CardStage
-                    deck={deck}
-                    phase={phase}
-                    spread={spread}
-                    vp={vp}
-                    reserved={reserved}
-                    chosen={chosen}
-                    onPick={handleStageClick}
-                    entryRects={entryRects}
-                    shiftX={stageShiftX}
-                    shiftY={stageShiftY}
-                    slotTopBound={topBarBottom}
-                    selectedUuid={activeReading?.uuid ?? null}
-                />
+                <>
+                    <div
+                        className={`fixed inset-0 z-0 pointer-events-none overflow-hidden transition-all duration-[1800ms] ease-out ${
+                            phase === 'shuffle' || isAiLoading
+                                ? 'opacity-65 scale-[1.03]'
+                                : 'opacity-40 scale-100'
+                        }`}
+                    >
+                        <StarwheelBackdrop />
+                    </div>
+                    <CardStage
+                        deck={deck}
+                        phase={phase}
+                        spread={spread}
+                        vp={vp}
+                        reserved={reserved}
+                        chosen={chosen}
+                        onPick={handleStageClick}
+                        entryRects={entryRects}
+                        shiftX={stageShiftX}
+                        shiftY={stageShiftY}
+                        slotTopBound={topBarBottom}
+                        selectedUuid={activeReading?.uuid ?? null}
+                    />
+                </>
             )}
 
             {/* 顶栏 */}

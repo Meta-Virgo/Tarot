@@ -15,9 +15,10 @@ interface SealButtonProps {
 }
 
 /**
- * 精致三层星盘小魔法阵封印
+ * 瑞士极简星轨印章（方案 C）
  *
- * 外环 24 刻度星盘（顺转）+ 中环双虚线交错菱形（逆转）+ 核心八芒星印与冷靛微光。
+ * 黄金分割三层断弧轨道 + 三体微光公转星点 + 细准星 + 镂空四芒针芯。
+ * 小尺寸下极度清晰克制，与全屏冷白雾靛大星轮（StarwheelBackdrop）形成繁简呼应。
  */
 export const SealButton: React.FC<SealButtonProps> = ({
     label = 'Reveal Prophecy',
@@ -41,100 +42,105 @@ export const SealButton: React.FC<SealButtonProps> = ({
                 className={cn(
                     'group relative flex items-center justify-center rounded-full',
                     compact ? 'h-[68px] w-[68px]' : 'h-[78px] w-[78px]',
-                    'bg-white/80 backdrop-blur-md border border-indigo-200/70',
-                    'shadow-[0_10px_28px_-12px_rgba(99,102,241,0.38)]',
+                    'bg-white/85 backdrop-blur-md border border-indigo-200/75',
+                    'shadow-[0_10px_28px_-12px_rgba(75,93,158,0.34)]',
                     'transition-all duration-500 ease-[var(--ease-hover)]',
-                    'hover:border-indigo-400/80 hover:bg-white hover:shadow-[0_12px_34px_-10px_rgba(99,102,241,0.55)] hover:scale-[1.04] active:scale-95',
+                    'hover:border-indigo-400/80 hover:bg-white hover:shadow-[0_12px_34px_-10px_rgba(75,93,158,0.5)] hover:scale-[1.04] active:scale-95',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 focus-visible:ring-offset-2',
                     loading && 'cursor-wait'
                 )}
             >
-                {/* 外层 24 刻度星盘 + 四方位星点（顺时针慢转） */}
                 <svg
-                    viewBox="0 0 100 100"
-                    className={cn(
-                        'pointer-events-none absolute inset-[2px] h-[calc(100%-4px)] w-[calc(100%-4px)] text-indigo-400/70',
-                        loading ? 'animate-spin-slow' : 'animate-spin-ultra-slow'
-                    )}
+                    viewBox="0 0 240 240"
+                    className="pointer-events-none absolute inset-[3px] h-[calc(100%-6px)] w-[calc(100%-6px)] text-indigo-600/85"
+                    fill="none"
                 >
-                    <circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" strokeWidth="0.7" opacity="0.65" />
-                    {Array.from({ length: 24 }).map((_, i) => (
-                        <line
-                            key={i}
-                            x1="50"
-                            y1="4"
-                            x2="50"
-                            y2={i % 6 === 0 ? '10' : '7.5'}
-                            stroke="currentColor"
-                            strokeWidth={i % 6 === 0 ? '1.1' : '0.6'}
-                            opacity={i % 6 === 0 ? '0.9' : '0.45'}
-                            transform={`rotate(${i * 15} 50 50)`}
-                        />
-                    ))}
-                    {[0, 90, 180, 270].map((deg) => (
+                    {/* 外层断弧轨道 + 双星体（顺时针慢转） */}
+                    <g className={loading ? 'sw-seal-fast' : 'sw-seal-outer'}>
                         <circle
-                            key={deg}
-                            cx="50"
-                            cy="12.5"
-                            r="1.4"
-                            fill="currentColor"
-                            opacity="0.85"
-                            transform={`rotate(${deg} 50 50)`}
+                            cx="120"
+                            cy="120"
+                            r="108"
+                            stroke="currentColor"
+                            strokeWidth="2.2"
+                            strokeDasharray="145 28 62 28 110 28"
+                            strokeLinecap="round"
+                            opacity="0.78"
                         />
-                    ))}
+                        <circle cx="120" cy="120" r="96" stroke="currentColor" strokeWidth="1.2" opacity="0.28" />
+                        <circle cx="120" cy="12" r="5.5" fill="currentColor" />
+                        <circle cx="228" cy="120" r="3.6" fill="currentColor" opacity="0.55" />
+                    </g>
+
+                    {/* 中层断弧轨道 + 虚线细轨（逆时针慢转） */}
+                    <g className="sw-seal-mid">
+                        <circle
+                            cx="120"
+                            cy="120"
+                            r="76"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeDasharray="95 24 44 24 125 24"
+                            strokeLinecap="round"
+                            opacity="0.68"
+                        />
+                        <circle
+                            cx="120"
+                            cy="120"
+                            r="62"
+                            stroke="currentColor"
+                            strokeWidth="1.2"
+                            strokeDasharray="2 7"
+                            opacity="0.48"
+                        />
+                        <circle cx="54.2" cy="158" r="4.8" stroke="currentColor" strokeWidth="2" fill="#ffffff" />
+                        <circle cx="185.8" cy="82" r="3.8" fill="currentColor" opacity="0.82" />
+                    </g>
+
+                    {/* 内层细断弧与星点 */}
+                    <g className="sw-seal-inner">
+                        <circle
+                            cx="120"
+                            cy="120"
+                            r="42"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            strokeDasharray="62 18 32 18"
+                            strokeLinecap="round"
+                            opacity="0.62"
+                        />
+                        <circle cx="120" cy="78" r="3.8" fill="currentColor" opacity="0.9" />
+                    </g>
+
+                    {/* 四方位瑞士细准星 */}
+                    <g opacity="0.45" stroke="currentColor" strokeWidth="1.6">
+                        <line x1="120" y1="26" x2="120" y2="48" />
+                        <line x1="120" y1="192" x2="120" y2="214" />
+                        <line x1="26" y1="120" x2="48" y2="120" />
+                        <line x1="192" y1="120" x2="214" y2="120" />
+                    </g>
                 </svg>
 
-                {/* 中层双虚线轨道与交错菱形（逆时针慢转） */}
-                <svg
-                    viewBox="0 0 100 100"
-                    className="pointer-events-none absolute inset-[9px] h-[calc(100%-18px)] w-[calc(100%-18px)] text-indigo-500/55 animate-spin-reverse-slower"
-                >
-                    <circle cx="50" cy="50" r="42" fill="none" stroke="currentColor" strokeWidth="0.75" strokeDasharray="2.5 3.5" />
-                    <polygon
-                        points="50,12 88,50 50,88 12,50"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="0.7"
-                        opacity="0.6"
-                    />
-                    <polygon
-                        points="50,12 88,50 50,88 12,50"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="0.6"
-                        opacity="0.45"
-                        transform="rotate(45 50 50)"
-                    />
-                </svg>
-
-                {/* 核心八芒星印 / 加载态旋转光环 */}
+                {/* 中央镂空四芒针芯 / 加载态旋转光环 */}
                 {loading ? (
                     <motion.span
-                        className="relative z-10 block h-5 w-5 rounded-full border-[1.5px] border-indigo-200 border-t-indigo-600"
+                        className="relative z-10 block h-4 w-4 rounded-full border-[1.5px] border-indigo-200 border-t-indigo-600"
                         animate={{ rotate: 360 }}
                         transition={{ duration: 0.95, repeat: Infinity, ease: 'linear' }}
                     />
                 ) : (
                     <svg
                         viewBox="0 0 40 40"
-                        className="relative z-10 h-7 w-7 text-indigo-600 transition-transform duration-700 ease-[var(--ease-hover)] group-hover:rotate-45"
+                        className="relative z-10 h-6 w-6 text-indigo-600 transition-transform duration-700 ease-[var(--ease-hover)] group-hover:rotate-45"
                         fill="none"
                     >
                         <path
-                            d="M20 5 L22.6 17.4 L35 20 L22.6 22.6 L20 35 L17.4 22.6 L5 20 L17.4 17.4 Z"
+                            d="M20 5 L22.8 17.2 L35 20 L22.8 22.8 L20 35 L17.2 22.8 L5 20 L17.2 17.2 Z"
                             stroke="currentColor"
-                            strokeWidth="1.2"
-                            fill="currentColor"
-                            fillOpacity="0.08"
+                            strokeWidth="1.35"
+                            fill="#ffffff"
                         />
-                        <path
-                            d="M20 11 L21.6 18.4 L29 20 L21.6 21.6 L20 29 L18.4 21.6 L11 20 L18.4 18.4 Z"
-                            stroke="currentColor"
-                            strokeWidth="0.9"
-                            transform="rotate(45 20 20)"
-                            opacity="0.7"
-                        />
-                        <circle cx="20" cy="20" r="2" fill="currentColor" />
+                        <circle cx="20" cy="20" r="2.2" fill="currentColor" />
                     </svg>
                 )}
             </button>
