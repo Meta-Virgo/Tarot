@@ -11,7 +11,7 @@ const TabsList = React.forwardRef<
     <RadixTabs.List
         ref={ref}
         className={cn(
-            'inline-flex items-center justify-center rounded-full bg-canvas/85 p-1 text-slate-400 border border-slate-200/50',
+            'inline-flex items-center justify-center rounded-full bg-[#eef1fa]/90 p-1 text-slate-500 border border-[#d5dced]/80',
             className
         )}
         {...props}
@@ -28,9 +28,9 @@ const TabsTrigger = React.forwardRef<
         className={cn(
             'inline-flex flex-1 items-center justify-center whitespace-nowrap rounded-full px-3.5 py-1.5',
             'text-tiny font-medium tracking-[0.2em] uppercase transition-all duration-300',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/50',
             'disabled:pointer-events-none disabled:opacity-50',
-            'hover:text-slate-600 data-[state=active]:bg-white data-[state=active]:text-indigo-600 data-[state=active]:shadow-[0_6px_18px_-8px_rgba(99,102,241,0.42)]',
+            'hover:text-slate-700 data-[state=active]:bg-[#fdfcff] data-[state=active]:text-[#4b5d9e] data-[state=active]:shadow-[0_6px_18px_-8px_rgba(75,93,158,0.42)]',
             className
         )}
         {...props}

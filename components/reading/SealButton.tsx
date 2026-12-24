@@ -56,7 +56,7 @@ export const SealButton: React.FC<SealButtonProps> = ({
                     fill="none"
                 >
                     {/* 外层断弧轨道 + 双星体（顺时针旋转） */}
-                    <g className="sw-seal-outer">
+                    <g>
                         <animateTransform
                             attributeName="transform"
                             type="rotate"
@@ -81,7 +81,7 @@ export const SealButton: React.FC<SealButtonProps> = ({
                     </g>
 
                     {/* 中层断弧轨道 + 虚线细轨（逆时针旋转） */}
-                    <g className="sw-seal-mid">
+                    <g>
                         <animateTransform
                             attributeName="transform"
                             type="rotate"
@@ -114,7 +114,7 @@ export const SealButton: React.FC<SealButtonProps> = ({
                     </g>
 
                     {/* 内层细断弧与星点 */}
-                    <g className="sw-seal-inner">
+                    <g>
                         <animateTransform
                             attributeName="transform"
                             type="rotate"

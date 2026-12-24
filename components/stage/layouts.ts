@@ -110,13 +110,15 @@ export const wallExtra = (colLen: number, wallH: number, pitch: number): number 
 /* 阶段二：洗牌聚拢                                                    */
 /* ------------------------------------------------------------------ */
 
-export const shufflePose = (index: number, vp: Vp): Pose => {
-    const spread = vp.mobile ? 22 : 34;
+export const shufflePose = (index: number, vp: Vp, split = false): Pose => {
+    const spread = vp.mobile ? 20 : 30;
+    const riffleX = split ? (index % 2 === 0 ? -(vp.mobile ? 56 : 92) : (vp.mobile ? 56 : 92)) : 0;
+    const riffleRot = split ? (index % 2 === 0 ? -7 : 7) : 0;
     return base({
-        x: (rand(index + 1) - 0.5) * spread,
-        y: (rand(index + 11) - 0.5) * spread * 0.7,
-        rotate: (rand(index + 31) - 0.5) * 26,
-        scale: vp.mobile ? 0.8 : 1,
+        x: riffleX + (rand(index + 1) - 0.5) * spread,
+        y: (rand(index + 11) - 0.5) * spread * 0.65 - (vp.mobile ? 12 : 18),
+        rotate: riffleRot + (rand(index + 31) - 0.5) * 18,
+        scale: vp.mobile ? 0.84 : 1.02,
         z: index,
     });
 };
@@ -164,7 +166,7 @@ export const spreadPose = (index: number, layout: SpreadLayout, vp: Vp): Pose =>
     const gx = vp.mobile ? 92 : 156;
 
     if (layout === 'single') {
-        return base({ x: 0, y: -12, scale: vp.mobile ? 0.9 : 1.08, z: 10 });
+        return base({ x: 0, y: -14, scale: vp.mobile ? 0.98 : 1.24, z: 10 });
     }
 
     if (layout === 'row') {
@@ -236,9 +238,9 @@ export const spreadPose = (index: number, layout: SpreadLayout, vp: Vp): Pose =>
 /* ------------------------------------------------------------------ */
 
 export const fanMetrics = (total: number, vp: Vp) => {
-    const scale = vp.mobile ? 0.56 : 0.68;
-    const step = vp.mobile ? 38 : 48;
-    const baseY = vp.mobile ? vp.h * 0.32 : Math.min(250, vp.h * 0.31);
+    const scale = vp.mobile ? 0.58 : 0.72;
+    const step = vp.mobile ? 40 : 54;
+    const baseY = vp.mobile ? vp.h * 0.31 : Math.min(242, vp.h * 0.3);
     const totalW = Math.max(0, (total - 1) * step);
     const visibleW = Math.max(200, vp.w - CARD_W * scale - (vp.mobile ? 48 : 120));
     const maxOffset = Math.max(0, (totalW - visibleW) / 2);

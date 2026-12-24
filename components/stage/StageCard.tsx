@@ -25,7 +25,7 @@ export const StageCard: React.FC<StageCardProps> = ({
     <div
         className={`relative w-full h-full rounded-[8px] transition-shadow duration-300 ${
             selected
-                ? 'ring-1 ring-indigo-300/90 shadow-[0_6px_24px_-8px_rgba(99,102,241,0.45),0_14px_30px_-16px_rgba(40,42,66,0.32)]'
+                ? 'ring-2 ring-[#4b5d9e]/75 shadow-[0_8px_28px_-8px_rgba(75,93,158,0.48),0_16px_32px_-16px_rgba(40,42,66,0.32)]'
                 : 'shadow-[0_2px_6px_-2px_rgba(40,42,66,0.16),0_14px_30px_-16px_rgba(40,42,66,0.32)]'
         }`}
         style={{ perspective: 1200 }}

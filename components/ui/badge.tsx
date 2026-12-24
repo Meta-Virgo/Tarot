@@ -4,14 +4,14 @@ import { cn } from '@/lib/utils';
 type BadgeVariant = 'default' | 'secondary' | 'outline' | 'upright' | 'reversed';
 
 /**
- * ORACLE 本地化徽章原语：柔和雾感圆胶囊，与纸面和冷紫画布融为一体。
+ * ORACLE 本地化徽章原语（与星轮雾靛体系保持统一）
  */
 const VARIANT_CLASSES: Record<BadgeVariant, string> = {
-    default: 'border-transparent bg-slate-800 text-white',
-    secondary: 'border-indigo-100/60 bg-indigo-50/50 text-indigo-500/90',
-    outline: 'border-slate-200/70 bg-white/70 text-slate-400',
-    upright: 'border-emerald-100/80 bg-emerald-50/75 text-emerald-600',
-    reversed: 'border-rose-100/80 bg-rose-50/75 text-rose-500',
+    default: 'border-transparent bg-[#4b5d9e] text-white',
+    secondary: 'border-[#d5dced] bg-[#eef1fa]/80 text-[#4b5d9e]',
+    outline: 'border-[#d5dced] bg-[#fdfcff]/80 text-slate-500',
+    upright: 'border-emerald-200/80 bg-emerald-50/80 text-emerald-700',
+    reversed: 'border-rose-200/80 bg-rose-50/80 text-rose-600',
 };
 
 export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {

@@ -24,7 +24,7 @@
     --color-ink: #1e293b;
     --color-ink-soft: #64748b;
     --color-ink-faint: #cbd5e1;
-    --color-accent: #6366f1;
+    --color-accent: #4b5d9e;
 
     /*
      * 画布渐变与贴边渐隐
@@ -283,9 +283,13 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-    [role='button']:hover > * > .stage-hover-lift {
-        /* 内层已经缩放到 pose.scale，这里再乘 1.16 就是原 fanHoverPose 的净效果 */
-        transform: translateY(-30px) scale(1.16);
+    [data-phase='pick'] [role='button']:hover > * > .stage-hover-lift {
+        /* 抽牌扇面：轻快抬起并放大，便于盲选聚焦 */
+        transform: translateY(-26px) scale(1.13);
+    }
+    [data-phase='reading'] [role='button']:hover > * > .stage-hover-lift {
+        /* 解读牌阵：克制浮起，避免遮挡邻牌（尤其凯尔特十字） */
+        transform: translateY(-7px) scale(1.04);
     }
 }
 
@@ -476,11 +480,6 @@
 .sw-twinkle-2 { animation: swTwinkle 4.5s ease-in-out 1.2s infinite; }
 .sw-twinkle-3 { animation: swTwinkle 2.7s ease-in-out 0.6s infinite; }
 
-.sw-seal-outer { transform-origin: 120px 120px; animation: swSpinCW  54s linear infinite; }
-.sw-seal-fast  { transform-origin: 120px 120px; animation: swSpinCW  14s linear infinite; }
-.sw-seal-mid   { transform-origin: 120px 120px; animation: swSpinCCW 34s linear infinite; }
-.sw-seal-inner { transform-origin: 120px 120px; animation: swSpinCW  22s linear infinite; }
-
 @media (prefers-reduced-motion: reduce) {
     .sw-layer-grid,
     .sw-layer-calendar,
@@ -489,11 +488,7 @@
     .sw-layer-star,
     .sw-twinkle-1,
     .sw-twinkle-2,
-    .sw-twinkle-3,
-    .sw-seal-outer,
-    .sw-seal-fast,
-    .sw-seal-mid,
-    .sw-seal-inner {
+    .sw-twinkle-3 {
         animation: none !important;
     }
 }

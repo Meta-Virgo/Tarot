@@ -1,6 +1,6 @@
 import { trackCompletion } from './businessEvent';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
     Eye,
     KeyRound,
@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { SPREADS, DECKS } from './constants';
 import type { CardInstance, Spread } from './types';
+import { EASE_REVEAL } from '@/lib/motion';
 import {
     getPerCardReading,
     getWholeReading,
@@ -115,6 +116,27 @@ const PRESET_QUESTIONS = [
     'What am I not seeing?',
 ];
 
+const RITUAL_STEPS = [
+    { id: 'river', num: '01', label: 'Ask' },
+    { id: 'spread', num: '02', label: 'Spread' },
+    { id: 'pick', num: '03', label: 'Draw' },
+    { id: 'reading', num: '04', label: 'Reading' },
+] as const;
+
+const phaseToStepIndex = (p: Phase): number => {
+    switch (p) {
+        case 'river':
+            return 0;
+        case 'shuffle':
+        case 'spread':
+            return 1;
+        case 'pick':
+            return 2;
+        case 'reading':
+            return 3;
+    }
+};
+
 export default function TarotApp() {
     /* ---------------- 流程状态 ---------------- */
     const [phase, setPhase] = useState<Phase>('river');
@@ -162,12 +184,12 @@ export default function TarotApp() {
     /* ---------------- 其它 ---------------- */
     const [useFullDeck, setUseFullDeck] = useState(false);
     const [vp, setVp] = useState<Vp>({ w: 1280, h: 800, mobile: false });
-    const [spreadHoverId, setSpreadHoverId] = useState<string | null>(null);
 
     const timerRef = useRef<number | null>(null);
     const readingAbortRef = useRef<AbortController | null>(null);
     const questionRef = useRef<HTMLTextAreaElement | null>(null);
     const topBarRef = useRef<HTMLElement | null>(null);
+    const pickGuideRef = useRef<HTMLDivElement | null>(null);
     const [topBarBottom, setTopBarBottom] = useState<number | undefined>(undefined);
 
     const proxyEndpoint = useMemo(() => getProxyEndpoint(), []);
@@ -190,14 +212,18 @@ export default function TarotApp() {
 
     useEffect(() => {
         if (phase !== 'pick') return;
-        const el = topBarRef.current;
-        if (!el) return;
-        const measure = () => setTopBarBottom(el.getBoundingClientRect().bottom);
+        const measure = () => {
+            const guideBottom = pickGuideRef.current?.getBoundingClientRect().bottom ?? 0;
+            const headerBottom = topBarRef.current?.getBoundingClientRect().bottom ?? 0;
+            const bound = Math.max(guideBottom, headerBottom);
+            if (bound > 0) setTopBarBottom(bound + 6);
+        };
         measure();
         const ro = new ResizeObserver(measure);
-        ro.observe(el);
+        if (topBarRef.current) ro.observe(topBarRef.current);
+        if (pickGuideRef.current) ro.observe(pickGuideRef.current);
         return () => ro.disconnect();
-    }, [phase, spread.cardCount]);
+    }, [phase, spread.cardCount, chosen.length]);
 
     useEffect(() => {
         setSavedKey(getStoredApiKey());
@@ -285,12 +311,11 @@ export default function TarotApp() {
         setWholeReading('');
         setWholeError(null);
         setShowWhole(false);
-        setSpreadHoverId(null);
         activeHistoryIdRef.current = null;
         setPhase('shuffle');
 
         if (timerRef.current) window.clearTimeout(timerRef.current);
-        timerRef.current = window.setTimeout(() => setPhase('spread'), 1200);
+        timerRef.current = window.setTimeout(() => setPhase('spread'), 1350);
     }, [useFullDeck, spread.cardCount, vp.w, vp.h, abortActiveReading]);
 
     /** 切换牌阵：只换目标坐标，卡片自己滑过去 */
@@ -684,9 +709,31 @@ export default function TarotApp() {
 
     /* ---------------- 布局辅助 ---------------- */
 
-    const stageShiftX = phase === 'reading' && !vp.mobile ? -168 : 0;
-    const stageShiftY =
-        phase === 'reading' && vp.mobile ? (mobileSheetOpen ? -140 : -24) : 0;
+    const stageShiftX = vp.mobile
+        ? 0
+        : phase === 'reading'
+          ? -196
+          : phase === 'spread'
+            ? -72
+            : phase === 'shuffle'
+              ? -64
+              : phase === 'pick'
+                ? -24
+                : 0;
+    const stageShiftY = vp.mobile
+        ? phase === 'reading'
+            ? mobileSheetOpen
+                ? -140
+                : -24
+            : phase === 'spread'
+              ? -28
+              : 0
+        : phase === 'spread'
+          ? -38
+          : phase === 'shuffle'
+            ? -18
+            : 0;
+    const currentStepIdx = phaseToStepIndex(phase);
     const activeReading = currentReading !== null ? chosen[currentReading] : null;
     const localStats = useMemo(() => spreadStats(chosen), [chosen]);
     const localStatsSummary = useMemo(() => statsLine(localStats), [localStats]);
@@ -759,8 +806,8 @@ export default function TarotApp() {
             )}
 
             {/* 顶栏 */}
-            <header ref={topBarRef} className="fixed top-0 inset-x-0 z-40 px-4 md:px-6 py-5 flex items-center justify-between">
-                <div className="flex items-center gap-2 min-w-[80px]">
+            <header ref={topBarRef} className="fixed top-0 inset-x-0 z-40 px-4 md:px-7 py-4 flex items-center justify-between">
+                <div className="flex items-center gap-2 min-w-[88px]">
                     {(phase === 'spread' || phase === 'pick' || phase === 'reading') && (
                         <button
                             onClick={phase === 'reading' ? resetGame : handleBack}
@@ -771,28 +818,86 @@ export default function TarotApp() {
                                       ? 'Back to spread selection'
                                       : 'Back to question'
                             }
-                            className="w-9 h-9 flex items-center justify-center rounded-full border border-[#d8dfee] bg-[#fdfcff]/75 text-slate-500 hover:text-[#4b5d9e] hover:border-[#b5c2e6] hover:bg-white transition-all duration-300 backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/50"
+                            title={
+                                phase === 'reading'
+                                    ? 'New reading'
+                                    : phase === 'pick'
+                                      ? 'Back to spread selection'
+                                      : 'Back to question'
+                            }
+                            className="h-9 px-2.5 flex items-center justify-center gap-1.5 rounded-full border border-[#d5dced] bg-[#fdfcff]/78 text-slate-600 hover:text-[#4b5d9e] hover:border-[#a7b6df] hover:bg-white transition-all duration-300 backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/50"
                         >
-                            <ArrowLeft size={16} />
+                            <ArrowLeft size={15} />
+                            {!vp.mobile && (
+                                <span className="text-[10.5px] tracking-[0.14em] uppercase pr-1">
+                                    {phase === 'reading' ? 'New' : 'Back'}
+                                </span>
+                            )}
                         </button>
                     )}
                 </div>
-                <button onClick={resetGame} className="flex flex-col items-center group">
-                    <h1 className="text-base md:text-lg font-serif text-slate-700 tracking-[0.34em] font-light">ORACLE</h1>
-                    <div className="w-0 group-hover:w-full h-[1px] bg-[#6b7ec2]/70 mt-1.5 transition-all duration-500" />
-                </button>
-                <div className="flex items-center justify-end gap-2 min-w-[80px]">
+
+                <div className="flex flex-col items-center">
+                    <button onClick={resetGame} className="flex flex-col items-center group focus-visible:outline-none">
+                        <h1 className="text-base md:text-lg font-serif text-slate-800 tracking-[0.36em] font-light">
+                            ORACLE
+                        </h1>
+                        <div className="w-0 group-hover:w-full h-[1px] bg-[#6b7ec2]/75 mt-1 transition-all duration-500" />
+                    </button>
+
+                    {/* 仪式四步轻量进度指示（非首屏时平滑展现） */}
+                    <AnimatePresence>
+                        {phase !== 'river' && (
+                            <motion.nav
+                                aria-label="Reading progress"
+                                initial={{ opacity: 0, y: -4 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -4 }}
+                                transition={{ duration: 0.32, ease: EASE_REVEAL }}
+                                className="mt-1.5 hidden sm:flex items-center gap-2 text-[9.5px] uppercase tracking-[0.2em]"
+                            >
+                                {RITUAL_STEPS.map((st, idx) => {
+                                    const active = idx === currentStepIdx;
+                                    const passed = idx < currentStepIdx;
+                                    return (
+                                        <React.Fragment key={st.id}>
+                                            <span
+                                                className={`transition-colors duration-300 ${
+                                                    active
+                                                        ? 'text-[#4b5d9e] font-semibold'
+                                                        : passed
+                                                          ? 'text-slate-500'
+                                                          : 'text-slate-400/75'
+                                                }`}
+                                            >
+                                                <span className="font-mono mr-1 opacity-75">{st.num}</span>
+                                                {st.label}
+                                            </span>
+                                            {idx < RITUAL_STEPS.length - 1 && (
+                                                <span className="text-[#c3cef0]" aria-hidden="true">
+                                                    ·
+                                                </span>
+                                            )}
+                                        </React.Fragment>
+                                    );
+                                })}
+                            </motion.nav>
+                        )}
+                    </AnimatePresence>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 min-w-[88px]">
                     <button
                         onClick={() => {
                             setSelectedHistoryId(null);
                             setShowHistoryModal(true);
                         }}
                         aria-label={`Reading history (${history.length})`}
-                        className="relative w-9 h-9 flex items-center justify-center rounded-full border border-white bg-white/60 text-slate-500 hover:text-indigo-600 hover:bg-white transition-all duration-300 backdrop-blur-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60"
+                        className="relative w-9 h-9 flex items-center justify-center rounded-full border border-[#d5dced] bg-[#fdfcff]/78 text-slate-600 hover:text-[#4b5d9e] hover:border-[#a7b6df] hover:bg-white transition-all duration-300 backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/50"
                     >
                         <Clock size={15} />
                         {history.length > 0 && (
-                            <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-indigo-500/90 text-white text-[8px] font-medium flex items-center justify-center">
+                            <span className="absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[#4b5d9e] text-white text-[8px] font-medium flex items-center justify-center tabular-nums">
                                 {history.length}
                             </span>
                         )}
@@ -804,41 +909,65 @@ export default function TarotApp() {
                                 ? `API key configured (${maskApiKey(savedKey)})`
                                 : 'Configure AI gateway & API key'
                         }
-                        className={`w-9 h-9 flex items-center justify-center rounded-full border transition-all duration-300 backdrop-blur-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 ${
+                        className={`w-9 h-9 flex items-center justify-center rounded-full border transition-all duration-300 backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/50 ${
                             hasCustomSettings
-                                ? 'text-indigo-600 bg-indigo-50/75 border-indigo-100 hover:bg-indigo-100/70'
-                                : 'text-slate-500 bg-white/60 border-white hover:text-indigo-600 hover:bg-white'
+                                ? 'text-[#4b5d9e] bg-[#eef1fa]/90 border-[#b8c4e6] hover:bg-[#e5eaf8]'
+                                : 'text-slate-600 bg-[#fdfcff]/78 border-[#d5dced] hover:text-[#4b5d9e] hover:border-[#a7b6df] hover:bg-white'
                         }`}
                     >
-                        <KeyRound size={16} />
+                        <KeyRound size={15} />
                     </button>
                 </div>
             </header>
 
-            {/* ================= 阶段一 UI（与右上 78%, 35% 星轮完美呼应的非对称编辑构图） ================= */}
-            {phase === 'river' && (
-                <div className="relative z-20 min-h-dvh flex flex-col justify-center px-6 md:px-16 lg:px-24 pt-20 pb-14 max-w-[1280px] mx-auto">
-                    <div className="w-full max-w-[468px] space-y-7">
-                        <div className="relative space-y-3">
-                            <div
-                                className="pointer-events-none absolute -inset-x-10 -inset-y-6 -z-10"
-                                style={{
-                                    background:
-                                        'radial-gradient(closest-side, rgba(242,244,251,0.88) 0%, rgba(242,244,251,0.52) 65%, rgba(242,244,251,0) 100%)',
-                                }}
-                            />
-                            <p className="text-micro tracking-[0.42em] text-[#556199] uppercase font-medium">Tarot Oracle · Celestial Observatory</p>
-                            <h2 className="font-serif text-display md:text-[34px] leading-[1.2] text-slate-800 tracking-[0.06em] font-light">
-                                What do you seek?
-                            </h2>
-                            <p className="text-xs leading-relaxed text-slate-600 max-w-[380px]">
-                                Hold a quiet question in mind, choose your deck, and draw from the Rider–Waite arcana.
-                            </p>
-                        </div>
+            {/* ================= 阶段一 UI（与右下 78.1%, 65.3% 星轮相呼应的左上编辑构图） ================= */}
+            <AnimatePresence>
+                {phase === 'river' && (
+                    <motion.section
+                        key="phase-river"
+                        initial={{ opacity: 0, y: 12 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -14, scale: 0.985 }}
+                        transition={{ duration: 0.48, ease: EASE_REVEAL }}
+                        className="relative z-20 min-h-dvh flex flex-col justify-center px-6 md:px-14 lg:px-20 pt-20 pb-16 max-w-[1280px] mx-auto"
+                    >
+                        <div className="w-full max-w-[500px]">
+                            {/* 标题区：带柔化冷白羽化衬底，文字在星轮外环上清晰透气 */}
+                            <motion.div
+                                initial={{ opacity: 0, y: 10 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ duration: 0.55, delay: 0.05, ease: EASE_REVEAL }}
+                                className="relative space-y-3 mb-7"
+                            >
+                                <div
+                                    className="pointer-events-none absolute -inset-x-10 -inset-y-6 -z-10"
+                                    style={{
+                                        background:
+                                            'radial-gradient(closest-side, rgba(242,244,251,0.92) 0%, rgba(242,244,251,0.56) 65%, rgba(242,244,251,0) 100%)',
+                                    }}
+                                />
+                                <p className="text-micro tracking-[0.42em] text-[#4b5d9e] uppercase font-medium">
+                                    Tarot Oracle · Celestial Observatory
+                                </p>
+                                <h2 className="font-serif text-display md:text-[36px] leading-[1.18] text-slate-800 tracking-[0.04em] font-light">
+                                    What do you seek?
+                                </h2>
+                                <p className="text-[13px] leading-[1.7] text-slate-600 max-w-[400px]">
+                                    Hold a quiet question in mind, choose your deck, and draw from the Rider–Waite arcana.
+                                </p>
+                            </motion.div>
 
-                        {/* 提问纸面卡片（预设问题在输入框正下方展开，绝不遮挡上方标题） */}
-                        <div className="relative">
-                            <div className="relative rounded-2xl border border-[#d5dced] bg-[#fdfcff]/90 px-5 pt-4 pb-3 backdrop-blur-xl shadow-[0_18px_46px_-26px_rgba(55,67,117,0.28)] transition-colors duration-300 focus-within:border-[#8fa0d4]">
+                            {/* 提问纸面卡片 */}
+                            <motion.div
+                                initial={{ opacity: 0, y: 12 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ duration: 0.55, delay: 0.12, ease: EASE_REVEAL }}
+                                className={`relative rounded-2xl border bg-[#fdfcff]/92 px-5 pt-4 pb-3 backdrop-blur-xl transition-all duration-300 ${
+                                    questionFocused
+                                        ? 'border-[#8fa0d4] shadow-[0_22px_54px_-24px_rgba(75,93,158,0.34)]'
+                                        : 'border-[#d5dced] shadow-[0_18px_46px_-26px_rgba(55,67,117,0.26)]'
+                                }`}
+                            >
                                 <AutoHeightTextarea
                                     ref={questionRef}
                                     rows={1}
@@ -859,22 +988,23 @@ export default function TarotApp() {
                                         e.preventDefault();
                                         startShuffle();
                                     }}
-                                    placeholder="Write what you want to ask…"
+                                    placeholder="Write what you want to ask, or leave blank for a silent draw…"
                                     aria-label="Your tarot question"
-                                    className="font-serif text-sm leading-6 tracking-wide text-ink placeholder:text-ink-soft/75"
+                                    className="font-serif text-[15px] leading-6 tracking-wide text-ink placeholder:text-ink-soft/75"
                                     style={{ height: 24 }}
                                 />
 
-                                <div className="mt-3 flex items-center justify-between gap-2 pt-2 border-t border-[#e8ecf6]">
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
+                                <div className="mt-3.5 flex items-center justify-between gap-2 pt-2.5 border-t border-[#e8ecf6]">
+                                    <button
+                                        type="button"
                                         onClick={() => setUseFullDeck((v) => !v)}
-                                        className="h-7 px-2 text-mini font-normal text-slate-600 hover:text-[#4b5d9e]"
+                                        className="inline-flex items-center gap-1.5 rounded-full border border-[#dce3f2] bg-[#f4f6fc]/80 px-3 py-1 text-mini font-medium text-[#4b5d9e] hover:bg-[#e9eef9] hover:border-[#b7c4e6] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/50"
                                     >
-                                        <Layers size={12} strokeWidth={1.6} />
-                                        {useFullDeck ? 'Full deck · 78 cards' : 'Major Arcana · 22 cards'}
-                                    </Button>
+                                        <Layers size={12} strokeWidth={1.7} />
+                                        <span>
+                                            {useFullDeck ? 'Full Deck · 78 cards' : 'Major Arcana · 22 cards'}
+                                        </span>
+                                    </button>
 
                                     <div className="flex items-center gap-2.5">
                                         {questionCharCount > 0 && (
@@ -893,120 +1023,243 @@ export default function TarotApp() {
                                         )}
 
                                         <Button
-                                            size="icon"
+                                            size="sm"
                                             onClick={startShuffle}
                                             aria-label="Send question and begin"
-                                            className={`group h-9 w-9 rounded-full transition-colors ${
-                                                userQuestion.trim()
-                                                    ? 'bg-[#4b5d9e] text-white border-[#4b5d9e] hover:bg-[#3d4e8a]'
-                                                    : 'bg-[#5c6fae] text-white border-transparent shadow-none hover:bg-[#4b5d9e]'
-                                            }`}
+                                            className="group h-9 rounded-full px-4 gap-1.5 text-[11px] uppercase tracking-[0.18em]"
                                         >
-                                            <SendHorizontal size={14} strokeWidth={1.8} className="translate-x-[0.5px] transition-transform duration-300 group-hover:translate-x-[2px]" />
+                                            <span>Begin</span>
+                                            <SendHorizontal
+                                                size={13}
+                                                strokeWidth={1.8}
+                                                className="transition-transform duration-300 group-hover:translate-x-[2px]"
+                                            />
                                         </Button>
                                     </div>
                                 </div>
-                            </div>
+                            </motion.div>
 
-                            {/* 预设问题胶囊：优雅展开在提问框下方，不遮挡标题 */}
-                            <div
-                                className={`absolute top-full left-0 right-0 mt-3 flex flex-wrap items-center gap-2 ${
-                                    questionFocused && !userQuestion.trim()
-                                        ? 'pointer-events-auto'
-                                        : 'pointer-events-none'
-                                }`}
-                            >
-                                {PRESET_QUESTIONS.map((q, idx) => (
-                                    <button
-                                        key={q}
-                                        type="button"
-                                        tabIndex={questionFocused && !userQuestion.trim() ? 0 : -1}
-                                        onMouseDown={(e) => e.preventDefault()}
-                                        onClick={() => {
-                                            setUserQuestion(q);
-                                            questionRef.current?.focus();
-                                        }}
-                                        style={{
-                                            transitionDelay:
-                                                questionFocused && !userQuestion.trim() ? `${idx * 45}ms` : '0ms',
-                                        }}
-                                        className={`rounded-full border border-[#d8dfee] bg-[#fdfcff]/92 px-3.5 py-1.5 font-serif text-mini tracking-wide text-slate-600 backdrop-blur-md shadow-[0_6px_18px_-12px_rgba(55,67,117,0.22)] transition-all duration-300 ease-[var(--ease-reveal)] hover:bg-white hover:border-[#8fa0d4] hover:text-[#4b5d9e] hover:-translate-y-0.5 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/50 ${
-                                            questionFocused && !userQuestion.trim()
-                                                ? 'opacity-100 translate-y-0'
-                                                : 'opacity-0 -translate-y-1.5'
-                                        }`}
+                            {/* 预设问题胶囊：位于正常文档流中的输入框正下方，永不遮挡标题与副标题 */}
+                            <AnimatePresence initial={false}>
+                                {!userQuestion.trim() && (
+                                    <motion.div
+                                        key="preset-prompts"
+                                        initial={{ opacity: 0, height: 0, y: -4 }}
+                                        animate={{ opacity: 1, height: 'auto', y: 0 }}
+                                        exit={{ opacity: 0, height: 0, y: -4 }}
+                                        transition={{ duration: 0.32, ease: EASE_REVEAL }}
+                                        className="overflow-hidden"
                                     >
-                                        {q}
-                                    </button>
-                                ))}
-                            </div>
+                                        <div className="pt-4 space-y-2">
+                                            <div className="text-[10px] uppercase tracking-[0.26em] text-slate-500/90 pl-0.5">
+                                                Or begin with a quiet prompt
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                {PRESET_QUESTIONS.map((q, idx) => (
+                                                    <motion.button
+                                                        key={q}
+                                                        type="button"
+                                                        initial={{ opacity: 0, y: 6 }}
+                                                        animate={{ opacity: 1, y: 0 }}
+                                                        transition={{
+                                                            duration: 0.35,
+                                                            delay: 0.16 + idx * 0.05,
+                                                            ease: EASE_REVEAL,
+                                                        }}
+                                                        onMouseDown={(e) => e.preventDefault()}
+                                                        onClick={() => {
+                                                            setUserQuestion(q);
+                                                            questionRef.current?.focus();
+                                                        }}
+                                                        className={`rounded-full border px-3.5 py-1.5 font-serif text-[12px] tracking-wide backdrop-blur-md transition-all duration-300 ease-[var(--ease-reveal)] hover:bg-white hover:border-[#8fa0d4] hover:text-[#4b5d9e] hover:-translate-y-0.5 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/50 ${
+                                                            questionFocused
+                                                                ? 'border-[#b9c6e6] bg-[#fdfcff]/95 text-slate-700 shadow-[0_8px_20px_-14px_rgba(75,93,158,0.34)]'
+                                                                : 'border-[#d8dfee] bg-[#fdfcff]/80 text-slate-600 shadow-[0_6px_16px_-12px_rgba(55,67,117,0.18)]'
+                                                        }`}
+                                                    >
+                                                        {q}
+                                                    </motion.button>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    </motion.div>
+                                )}
+                            </AnimatePresence>
                         </div>
-                    </div>
-                </div>
-            )}
+                    </motion.section>
+                )}
+            </AnimatePresence>
 
-            {/* ================= 洗牌提示 ================= */}
-            {phase === 'shuffle' && (
-                <div className="fixed inset-x-0 bottom-24 z-30 text-center pointer-events-none">
-                    <TextShimmer className="text-tiny tracking-[0.45em] text-slate-500 uppercase">
-                        Shuffling
-                    </TextShimmer>
-                </div>
-            )}
+            {/* ================= 阶段二 UI：洗牌提示 ================= */}
+            <AnimatePresence>
+                {phase === 'shuffle' && (
+                    <motion.div
+                        key="phase-shuffle"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -6 }}
+                        transition={{ duration: 0.35, ease: EASE_REVEAL }}
+                        className="fixed inset-x-0 bottom-16 md:bottom-20 z-30 flex justify-center px-4 pointer-events-none"
+                    >
+                        <div className="inline-flex items-center gap-2.5 rounded-full border border-[#d5dced]/90 bg-[#fdfcff]/82 backdrop-blur-xl px-5 py-2 shadow-[0_14px_34px_-20px_rgba(55,67,117,0.28)]">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#4b5d9e] animate-pulse" />
+                            <TextShimmer className="text-tiny tracking-[0.38em] text-[#4b5d9e] uppercase font-medium">
+                                Shuffling the Arcana
+                            </TextShimmer>
+                        </div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
 
-            {/* ================= 阶段三 UI：选牌阵 ================= */}
-            {phase === 'spread' && (
-                <div className="fixed inset-x-0 bottom-0 z-30 pb-7 pt-20 bg-gradient-to-t from-canvas via-canvas/92 to-transparent">
-                    <div className="flex flex-col items-center gap-4 px-4">
-                        <div
-                            className="flex flex-wrap justify-center gap-1.5 max-w-3xl"
-                            onMouseLeave={() => setSpreadHoverId(null)}
+            {/* ================= 阶段三 UI：选牌阵（顶部阵位摘要 + 底部悬浮雾感操控台） ================= */}
+            <AnimatePresence>
+                {phase === 'spread' && (
+                    <>
+                        {/* 顶部阵位结构预览 */}
+                        <motion.div
+                            key="spread-top-context"
+                            initial={{ opacity: 0, y: -8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -8 }}
+                            transition={{ duration: 0.38, ease: EASE_REVEAL }}
+                            className="fixed top-[82px] md:top-[86px] inset-x-0 z-30 flex justify-center px-4 pointer-events-none"
                         >
-                            {SPREADS.map((s) => {
-                                const active = s.id === spread.id;
-                                const highlighted = (spreadHoverId ?? spread.id) === s.id;
-                                const Icon = s.icon;
-                                return (
-                                    <button
-                                        key={s.id}
-                                        type="button"
-                                        aria-pressed={active}
-                                        onClick={() => changeSpread(s)}
-                                        onMouseEnter={() => setSpreadHoverId(s.id)}
-                                        className={`relative flex items-center gap-2 rounded-full px-4 py-2 text-xs-plus transition-colors duration-300 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60 ${
-                                            highlighted
-                                                ? 'text-indigo-700'
-                                                : 'text-slate-600 hover:text-slate-800'
-                                        }`}
+                            <div className="rounded-full border border-[#d5dced]/90 bg-[#fdfcff]/82 backdrop-blur-xl px-4 py-1.5 shadow-[0_10px_28px_-18px_rgba(55,67,117,0.26)] text-center max-w-[92vw]">
+                                <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px]">
+                                    <span className="font-semibold uppercase tracking-[0.2em] text-[#4b5d9e]">
+                                        {spread.name}
+                                    </span>
+                                    <span className="text-[#c3cef0]" aria-hidden="true">
+                                        ·
+                                    </span>
+                                    <span className="font-serif text-slate-600 truncate max-w-[60vw]">
+                                        {spread.positions
+                                            .slice(0, 4)
+                                            .map((p) => p.name)
+                                            .join(' · ')}
+                                        {spread.positions.length > 4
+                                            ? ` · +${spread.positions.length - 4} more`
+                                            : ''}
+                                    </span>
+                                </div>
+                            </div>
+                        </motion.div>
+
+                        {/* 底部悬浮牌阵操控台 */}
+                        <motion.div
+                            key="spread-bottom-dock"
+                            initial={{ opacity: 0, y: 20 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: 16 }}
+                            transition={{ duration: 0.42, ease: EASE_REVEAL }}
+                            className="fixed inset-x-0 bottom-4 md:bottom-6 z-30 flex justify-center px-3 md:px-6 pointer-events-none"
+                        >
+                            <div className="pointer-events-auto w-full max-w-[780px] rounded-3xl border border-[#d5dced]/95 bg-[#fdfcff]/86 backdrop-blur-xl shadow-[0_22px_58px_-28px_rgba(55,67,117,0.3)] px-3.5 py-3 md:px-5 md:py-4 flex flex-col items-center gap-3">
+                                <div className="flex flex-wrap justify-center gap-1.5">
+                                    {SPREADS.map((s) => {
+                                        const active = s.id === spread.id;
+                                        const Icon = s.icon;
+                                        return (
+                                            <button
+                                                key={s.id}
+                                                type="button"
+                                                aria-pressed={active}
+                                                onClick={() => changeSpread(s)}
+                                                className={`relative flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs-plus transition-colors duration-300 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/50 ${
+                                                    active
+                                                        ? 'text-white'
+                                                        : 'text-slate-600 hover:text-[#4b5d9e] hover:bg-[#eef1fa]/80'
+                                                }`}
+                                            >
+                                                {active && (
+                                                    <motion.span
+                                                        layoutId="spread-active-pill"
+                                                        transition={{ type: 'spring', stiffness: 400, damping: 34 }}
+                                                        className="absolute inset-0 rounded-full bg-[#4b5d9e] shadow-[0_8px_20px_-8px_rgba(75,93,158,0.58)]"
+                                                    />
+                                                )}
+                                                <Icon
+                                                    size={13}
+                                                    strokeWidth={1.7}
+                                                    className={`relative z-10 transition-colors duration-300 ${
+                                                        active ? 'text-white/95' : 'text-[#7384bc]'
+                                                    }`}
+                                                />
+                                                <span className="relative z-10 tracking-wide font-medium">
+                                                    {s.name}
+                                                </span>
+                                                <span
+                                                    className={`relative z-10 text-[9.5px] font-mono tabular-nums ${
+                                                        active ? 'text-white/75' : 'text-slate-400'
+                                                    }`}
+                                                >
+                                                    {s.cardCount}
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-2.5 pt-2.5 border-t border-[#e5eaf5]">
+                                    <p className="text-[11.5px] text-slate-500 text-center sm:text-left px-1 truncate max-w-full">
+                                        {userQuestion.trim()
+                                            ? `“${userQuestion.trim()}”`
+                                            : `${spread.cardCount} ${spread.cardCount === 1 ? 'card' : 'cards'} · ${spread.description}`}
+                                    </p>
+                                    <Button
+                                        size="default"
+                                        onClick={startPicking}
+                                        className="shrink-0 px-8 tracking-[0.24em] text-[11px] uppercase"
                                     >
-                                        {highlighted && (
-                                            <motion.span
-                                                layoutId="spread-active-pill"
-                                                transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                                                className="absolute inset-0 rounded-full bg-white border border-indigo-200/85 shadow-[0_10px_26px_-12px_rgba(99,102,241,0.5)]"
-                                            />
-                                        )}
-                                        <Icon
-                                            size={14}
-                                            strokeWidth={1.6}
-                                            className={`relative z-10 transition-colors duration-300 ${highlighted ? 'text-indigo-500' : 'text-slate-400'}`}
+                                        Confirm Spread
+                                    </Button>
+                                </div>
+                            </div>
+                        </motion.div>
+                    </>
+                )}
+            </AnimatePresence>
+
+            {/* ================= 阶段四 UI：抽牌引导胶囊 ================= */}
+            <AnimatePresence>
+                {phase === 'pick' && (
+                    <motion.div
+                        key="pick-guide"
+                        ref={pickGuideRef}
+                        initial={{ opacity: 0, y: -8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{ duration: 0.35, ease: EASE_REVEAL }}
+                        className="fixed top-[80px] md:top-[84px] inset-x-0 z-30 flex justify-center px-4 pointer-events-none"
+                    >
+                        <div className="inline-flex items-center gap-3 rounded-full border border-[#d5dced]/90 bg-[#fdfcff]/84 backdrop-blur-xl px-4 py-1.5 shadow-[0_12px_30px_-18px_rgba(55,67,117,0.28)]">
+                            <div className="flex items-center gap-1" aria-hidden="true">
+                                {Array.from({ length: spread.cardCount }).map((_, idx) => {
+                                    const filled = idx < chosen.length;
+                                    const isCurrent = idx === chosen.length;
+                                    return (
+                                        <span
+                                            key={idx}
+                                            className={`h-1.5 rounded-full transition-all duration-300 ${
+                                                filled
+                                                    ? 'w-3 bg-[#4b5d9e]'
+                                                    : isCurrent
+                                                      ? 'w-4 bg-[#6b7ec2] animate-pulse'
+                                                      : 'w-1.5 bg-[#ccd5ec]'
+                                            }`}
                                         />
-                                        <span className="relative z-10 tracking-wide">{s.name}</span>
-                                    </button>
-                                );
-                            })}
+                                    );
+                                })}
+                            </div>
+                            <span className="text-[11px] tracking-[0.14em] uppercase text-[#4b5d9e] font-medium">
+                                {chosen.length < spread.cardCount
+                                    ? `Draw ${chosen.length + 1} / ${spread.cardCount} · ${spread.positions[chosen.length]?.name ?? ''}`
+                                    : 'Illuminating your spread…'}
+                            </span>
                         </div>
-
-                        <Button
-                            size="lg"
-                            onClick={startPicking}
-                            className="px-11 tracking-[0.28em] text-[11px] uppercase"
-                        >
-                            Confirm Spread
-                        </Button>
-                    </div>
-                </div>
-            )}
+                    </motion.div>
+                )}
+            </AnimatePresence>
 
             {/* ================= 阶段五 UI：解读 ================= */}
             {phase === 'reading' && (() => {
@@ -1014,10 +1267,10 @@ export default function TarotApp() {
 
                 const ReadingPanel = (
                     <div
-                        className={`vt-reading-panel bg-[#fdfcff]/80 backdrop-blur-2xl border border-[#d8dfee]/85 shadow-[0_24px_70px_-30px_rgba(55,67,117,0.24)] flex flex-col ${
+                        className={`vt-reading-panel bg-[#fdfcff]/84 backdrop-blur-2xl border border-[#d5dced]/90 shadow-[0_26px_74px_-32px_rgba(55,67,117,0.26)] flex flex-col ${
                             vp.mobile
                                 ? 'h-[66dvh] rounded-t-3xl rounded-b-none p-5 pb-[max(1.1rem,env(safe-area-inset-bottom))]'
-                                : 'h-[620px] rounded-3xl p-6'
+                                : 'max-h-[calc(100dvh-112px)] min-h-[456px] h-auto rounded-3xl p-6 pointer-events-auto'
                         }`}
                     >
                         {/* 顶部双标签 + 移动端一键收起按钮 */}
@@ -1039,7 +1292,7 @@ export default function TarotApp() {
                                         type="button"
                                         onClick={() => setMobileSheetOpen(false)}
                                         aria-label="Hide reading drawer and view spread"
-                                        className="shrink-0 h-8 w-8 flex items-center justify-center rounded-full border border-slate-200/70 bg-canvas/85 text-slate-500 hover:text-indigo-600 hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60"
+                                        className="shrink-0 h-8 w-8 flex items-center justify-center rounded-full border border-[#d5dced] bg-canvas/85 text-slate-500 hover:text-[#4b5d9e] hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/50"
                                     >
                                         <ChevronDown size={15} />
                                     </button>
@@ -1053,141 +1306,172 @@ export default function TarotApp() {
                             )}
                         </div>
 
-                        <Separator />
+                        <Separator className="bg-[#e3e8f4]" />
 
-                        {!showAiModal ? (
-                            <div className="flex-1 flex flex-col min-h-0">
-                                <div className="flex-1 overflow-y-auto custom-scrollbar min-h-0">
-                                    <div className="min-h-full flex flex-col justify-center py-4">
-                                        {activeReading && currentReading !== null ? (
-                                            <div className="animate-fade-in flex flex-col items-center text-center">
-                                                <Badge variant="outline" className="mb-3 border-indigo-200/80 text-indigo-600 bg-indigo-50/40">
-                                                    {spread.positions[currentReading]?.name ?? `Card ${currentReading + 1}`}
-                                                </Badge>
-                                                <h2 className="text-xl md:text-2xl font-serif text-slate-900 font-medium mb-2.5">
-                                                    {activeReading.name}
-                                                </h2>
-                                                <div className="flex items-center gap-1.5 mb-4">
-                                                    <Badge variant={activeReading.isReversed ? 'reversed' : 'upright'}>
-                                                        {activeReading.isReversed ? 'Reversed' : 'Upright'}
-                                                    </Badge>
-                                                    <Badge variant="secondary">
-                                                        {activeReading.element}
-                                                    </Badge>
+                        <AnimatePresence mode="wait" initial={false}>
+                            {!showAiModal ? (
+                                <motion.div
+                                    key="tab-card"
+                                    initial={{ opacity: 0, y: 6 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    exit={{ opacity: 0, y: -6 }}
+                                    transition={{ duration: 0.2, ease: EASE_REVEAL }}
+                                    className="flex-1 flex flex-col min-h-0"
+                                >
+                                    <div className="flex-1 overflow-y-auto custom-scrollbar min-h-0">
+                                        <div className="min-h-full flex flex-col justify-center py-5">
+                                            <AnimatePresence mode="wait" initial={false}>
+                                                {activeReading && currentReading !== null ? (
+                                                    <motion.div
+                                                        key={activeReading.uuid}
+                                                        initial={{ opacity: 0, y: 6 }}
+                                                        animate={{ opacity: 1, y: 0 }}
+                                                        exit={{ opacity: 0, y: -6 }}
+                                                        transition={{ duration: 0.22, ease: EASE_REVEAL }}
+                                                        className="flex flex-col items-center text-center"
+                                                    >
+                                                        <Badge variant="outline" className="mb-3">
+                                                            {spread.positions[currentReading]?.name ?? `Card ${currentReading + 1}`}
+                                                        </Badge>
+                                                        <h2 className="text-xl md:text-2xl font-serif text-slate-900 font-medium mb-2.5">
+                                                            {activeReading.name}
+                                                        </h2>
+                                                        <div className="flex items-center gap-1.5 mb-4">
+                                                            <Badge variant={activeReading.isReversed ? 'reversed' : 'upright'}>
+                                                                {activeReading.isReversed ? 'Reversed' : 'Upright'}
+                                                            </Badge>
+                                                            <Badge variant="secondary">
+                                                                {activeReading.element}
+                                                            </Badge>
+                                                        </div>
+                                                        <Separator className="w-10 mb-4 bg-[#d5dced]" />
+                                                        <p className="text-[14.5px] text-slate-600 leading-[1.85] font-light italic max-w-[18.5rem]">
+                                                            “{activeReading.isReversed ? activeReading.reversed : activeReading.upright}”
+                                                        </p>
+                                                    </motion.div>
+                                                ) : (
+                                                    <motion.div
+                                                        key="card-empty"
+                                                        initial={{ opacity: 0 }}
+                                                        animate={{ opacity: 1 }}
+                                                        exit={{ opacity: 0 }}
+                                                        className="flex flex-col items-center justify-center gap-3 text-slate-500 py-10"
+                                                    >
+                                                        <Eye size={18} strokeWidth={1.2} />
+                                                        <p className="text-xs tracking-wide">Tap a card to read it</p>
+                                                    </motion.div>
+                                                )}
+                                            </AnimatePresence>
+                                        </div>
+                                    </div>
+
+                                    {/* 便捷切牌导航（上一张 / i+1 / N / 下一张） */}
+                                    {chosen.length > 1 && (
+                                        <div className="shrink-0 flex items-center justify-between gap-2 pt-2 pb-1.5">
+                                            <button
+                                                type="button"
+                                                disabled={activeIdx <= 0}
+                                                onClick={() => selectAdjacentCard(-1)}
+                                                aria-label="Previous card"
+                                                className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs-plus text-slate-600 hover:bg-[#eef1fa] hover:text-[#4b5d9e] disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/50"
+                                            >
+                                                <ChevronLeft size={14} />
+                                                <span>Prev</span>
+                                            </button>
+
+                                            <span className="text-tiny font-medium tracking-[0.2em] text-slate-500 tabular-nums">
+                                                {activeIdx + 1} / {chosen.length}
+                                            </span>
+
+                                            <button
+                                                type="button"
+                                                disabled={activeIdx >= chosen.length - 1}
+                                                onClick={() => selectAdjacentCard(1)}
+                                                aria-label="Next card"
+                                                className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs-plus text-slate-600 hover:bg-[#eef1fa] hover:text-[#4b5d9e] disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/50"
+                                            >
+                                                <span>Next</span>
+                                                <ChevronRight size={14} />
+                                            </button>
+                                        </div>
+                                    )}
+                                </motion.div>
+                            ) : (
+                                <motion.div
+                                    key="tab-overview"
+                                    initial={{ opacity: 0, y: 6 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    exit={{ opacity: 0, y: -6 }}
+                                    transition={{ duration: 0.2, ease: EASE_REVEAL }}
+                                    className="flex-1 overflow-y-auto custom-scrollbar min-h-0 pr-1.5 -mr-1.5"
+                                >
+                                    <div className="py-4 space-y-4">
+                                        <div className="space-y-3.5">
+                                            {chosen.map((card, i) => {
+                                                const active = currentReading === i;
+                                                return (
+                                                    <button
+                                                        key={card.uuid}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setCurrentReading(i);
+                                                            if (vp.mobile) setShowAiModal(false);
+                                                        }}
+                                                        className={`w-full text-left pl-3 py-0.5 border-l-2 transition-colors duration-200 focus-visible:outline-none ${
+                                                            active
+                                                                ? 'border-[#4b5d9e]'
+                                                                : 'border-[#dce3f2] hover:border-[#9eabcf]'
+                                                        }`}
+                                                    >
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <div className="flex items-baseline gap-2 min-w-0">
+                                                                <span className={`text-[10px] uppercase tracking-[0.18em] font-semibold shrink-0 transition-colors ${active ? 'text-[#4b5d9e]' : 'text-slate-500'}`}>
+                                                                    {spread.positions[i]?.name ?? `Card ${i + 1}`}
+                                                                </span>
+                                                                <span className="font-serif text-[14.5px] text-slate-900 truncate">
+                                                                    {card.name}
+                                                                </span>
+                                                            </div>
+                                                            {card.isReversed && (
+                                                                <Badge variant="reversed" className="px-1.5 py-0 text-[8.5px]">
+                                                                    Rev
+                                                                </Badge>
+                                                            )}
+                                                        </div>
+                                                        <p className="text-[13px] leading-[1.7] text-slate-600 font-light italic mt-0.5">
+                                                            “{card.isReversed ? card.reversed : card.upright}”
+                                                        </p>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+
+                                        {localOverviewNote && (
+                                            <>
+                                                <Separator className="bg-[#e3e8f4]" />
+                                                <div className="space-y-3">
+                                                    <p className="text-[13.5px] leading-[1.85] text-slate-600 font-light">
+                                                        {localOverviewNote}
+                                                    </p>
+                                                    {localStatsSummary.length > 0 && (
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            {localStatsSummary.map((part) => (
+                                                                <Badge key={part} variant="secondary" className="text-[9.5px] px-2.5 py-0.5 font-normal">
+                                                                    {part}
+                                                                </Badge>
+                                                            ))}
+                                                        </div>
+                                                    )}
                                                 </div>
-                                                <Separator className="w-10 mb-4" />
-                                                <p className="text-[14.5px] text-slate-600 leading-[1.85] font-light italic max-w-[18rem]">
-                                                    “{activeReading.isReversed ? activeReading.reversed : activeReading.upright}”
-                                                </p>
-                                            </div>
-                                        ) : (
-                                            <div className="flex flex-col items-center justify-center gap-3 text-slate-500 py-10">
-                                                <Eye size={18} strokeWidth={1.2} />
-                                                <p className="text-xs tracking-wide">Tap a card to read it</p>
-                                            </div>
+                                            </>
                                         )}
                                     </div>
-                                </div>
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
 
-                                {/* 便捷切牌导航（上一张 / i+1 / N / 下一张），移动端单手轻松翻阅全阵 */}
-                                {chosen.length > 1 && (
-                                    <div className="shrink-0 flex items-center justify-between gap-2 pt-2 pb-1.5">
-                                        <button
-                                            type="button"
-                                            disabled={activeIdx <= 0}
-                                            onClick={() => selectAdjacentCard(-1)}
-                                            aria-label="Previous card"
-                                            className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs-plus text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-600 disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60"
-                                        >
-                                            <ChevronLeft size={14} />
-                                            <span>Prev</span>
-                                        </button>
-
-                                        <span className="text-tiny font-medium tracking-[0.2em] text-slate-500 tabular-nums">
-                                            {activeIdx + 1} / {chosen.length}
-                                        </span>
-
-                                        <button
-                                            type="button"
-                                            disabled={activeIdx >= chosen.length - 1}
-                                            onClick={() => selectAdjacentCard(1)}
-                                            aria-label="Next card"
-                                            className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs-plus text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-600 disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/60"
-                                        >
-                                            <span>Next</span>
-                                            <ChevronRight size={14} />
-                                        </button>
-                                    </div>
-                                )}
-                            </div>
-                        ) : (
-                            <div className="flex-1 overflow-y-auto custom-scrollbar min-h-0 pr-1.5 -mr-1.5 animate-fade-in">
-                                <div className="py-4 space-y-4">
-                                    <div className="space-y-3.5">
-                                        {chosen.map((card, i) => {
-                                            const active = currentReading === i;
-                                            return (
-                                                <button
-                                                    key={card.uuid}
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setCurrentReading(i);
-                                                        if (vp.mobile) setShowAiModal(false);
-                                                    }}
-                                                    className={`w-full text-left pl-3 py-0.5 border-l-2 transition-colors duration-200 focus-visible:outline-none ${
-                                                        active
-                                                            ? 'border-indigo-500'
-                                                            : 'border-slate-200/80 hover:border-slate-300'
-                                                    }`}
-                                                >
-                                                    <div className="flex items-center justify-between gap-2">
-                                                        <div className="flex items-baseline gap-2 min-w-0">
-                                                            <span className={`text-[10px] uppercase tracking-[0.18em] font-semibold shrink-0 transition-colors ${active ? 'text-indigo-600' : 'text-slate-500'}`}>
-                                                                {spread.positions[i]?.name ?? `Card ${i + 1}`}
-                                                            </span>
-                                                            <span className="font-serif text-[14.5px] text-slate-900 truncate">
-                                                                {card.name}
-                                                            </span>
-                                                        </div>
-                                                        {card.isReversed && (
-                                                            <Badge variant="reversed" className="px-1.5 py-0 text-[8.5px]">
-                                                                Rev
-                                                            </Badge>
-                                                        )}
-                                                    </div>
-                                                    <p className="text-[13px] leading-[1.7] text-slate-600 font-light italic mt-0.5">
-                                                        “{card.isReversed ? card.reversed : card.upright}”
-                                                    </p>
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-
-                                    {localOverviewNote && (
-                                        <>
-                                            <Separator />
-                                            <div className="space-y-3">
-                                                <p className="text-[13.5px] leading-[1.85] text-slate-600 font-light">
-                                                    {localOverviewNote}
-                                                </p>
-                                                {localStatsSummary.length > 0 && (
-                                                    <div className="flex flex-wrap items-center gap-1.5">
-                                                        {localStatsSummary.map((part) => (
-                                                            <Badge key={part} variant="secondary" className="text-[9.5px] px-2.5 py-0.5 font-normal">
-                                                                {part}
-                                                            </Badge>
-                                                        ))}
-                                                    </div>
-                                                )}
-                                            </div>
-                                        </>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-
-                        {/* 底部常驻小魔法阵封印 + 移动端快捷新占卜入口 */}
-                        <div className="pt-2.5 border-t border-slate-100/90 shrink-0">
+                        {/* 底部常驻瑞士极简星轨印章 + 移动端快捷新占卜入口 */}
+                        <div className="pt-2.5 border-t border-[#e5eaf5] shrink-0">
                             <SealButton
                                 compact
                                 label={
@@ -1216,7 +1500,7 @@ export default function TarotApp() {
                                         variant="ghost"
                                         size="sm"
                                         onClick={resetGame}
-                                        className="h-7 px-3 text-mini text-slate-500 hover:text-indigo-600"
+                                        className="h-7 px-3 text-mini text-slate-500 hover:text-[#4b5d9e]"
                                     >
                                         <RotateCcw size={12} />
                                         <span>New Reading</span>
@@ -1247,20 +1531,20 @@ export default function TarotApp() {
                             </BottomSheetContent>
                         </BottomSheet>
 
-                        {/* 抽屉收起态：底部精致悬浮触发胶囊，舞台卡牌与顶栏完全无遮挡 */}
+                        {/* 抽屉收起态：底部精致悬浮触发胶囊 */}
                         {!mobileSheetOpen && !showWhole && (
                             <div className="fixed inset-x-0 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-30 flex items-center justify-center gap-2.5 px-4 pointer-events-none animate-fade-in-up">
                                 <button
                                     type="button"
                                     onClick={() => setMobileSheetOpen(true)}
-                                    className="pointer-events-auto inline-flex items-center gap-2.5 rounded-full border border-white/95 bg-white/92 backdrop-blur-xl px-5 py-2.5 text-indigo-700 shadow-[0_14px_34px_-14px_rgba(30,41,59,0.38)] transition-all duration-300 hover:bg-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/70"
+                                    className="pointer-events-auto inline-flex items-center gap-2.5 rounded-full border border-[#d5dced] bg-[#fdfcff]/92 backdrop-blur-xl px-5 py-2.5 text-[#4b5d9e] shadow-[0_14px_34px_-14px_rgba(55,67,117,0.34)] transition-all duration-300 hover:bg-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/60"
                                 >
-                                    <ChevronUp size={15} strokeWidth={1.8} className="text-indigo-500" />
+                                    <ChevronUp size={15} strokeWidth={1.8} className="text-[#4b5d9e]" />
                                     <span className="tracking-[0.14em] uppercase text-[11px] font-semibold">
                                         Read Spread
                                     </span>
                                     {activeReading && currentReading !== null && (
-                                        <span className="text-[11px] font-serif text-slate-500 border-l border-slate-200/80 pl-2.5 max-w-[130px] truncate">
+                                        <span className="text-[11px] font-serif text-slate-500 border-l border-[#dce3f2] pl-2.5 max-w-[130px] truncate">
                                             {currentReading + 1}/{chosen.length} · {activeReading.name}
                                         </span>
                                     )}
@@ -1269,7 +1553,7 @@ export default function TarotApp() {
                                     type="button"
                                     onClick={resetGame}
                                     aria-label="Start new reading"
-                                    className="pointer-events-auto h-10 w-10 flex items-center justify-center rounded-full border border-white/95 bg-white/88 backdrop-blur-xl text-slate-600 shadow-[0_14px_34px_-14px_rgba(30,41,59,0.32)] transition-all duration-300 hover:text-indigo-600 hover:bg-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300/70"
+                                    className="pointer-events-auto h-10 w-10 flex items-center justify-center rounded-full border border-[#d5dced] bg-[#fdfcff]/90 backdrop-blur-xl text-slate-600 shadow-[0_14px_34px_-14px_rgba(55,67,117,0.28)] transition-all duration-300 hover:text-[#4b5d9e] hover:bg-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/60"
                                 >
                                     <RotateCcw size={15} strokeWidth={1.7} />
                                 </button>
@@ -1277,9 +1561,14 @@ export default function TarotApp() {
                         )}
                     </>
                 ) : (
-                    <div className="fixed z-30 right-0 top-0 bottom-0 w-[408px] p-6 flex flex-col justify-center">
+                    <motion.div
+                        initial={{ opacity: 0, x: 18 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ duration: 0.48, ease: EASE_REVEAL }}
+                        className="fixed z-30 right-0 top-[76px] bottom-0 w-[408px] px-5 py-4 flex flex-col justify-center pointer-events-none"
+                    >
                         {ReadingPanel}
-                    </div>
+                    </motion.div>
                 );
             })()}
 
@@ -1287,7 +1576,7 @@ export default function TarotApp() {
             <Dialog open={showKeyModal} onOpenChange={(open: boolean) => { if (!open) closeKeyModal(); }}>
                 <DialogContent showClose={true} className="max-w-sm p-7 max-h-[90dvh] overflow-y-auto custom-scrollbar">
                     <div className="flex flex-col items-center text-center mb-5">
-                        <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-500 flex items-center justify-center mb-4">
+                        <div className="w-12 h-12 rounded-2xl bg-[#eef1fa] text-[#4b5d9e] flex items-center justify-center mb-4">
                             <KeyRound size={20} strokeWidth={1.5} />
                         </div>
                         <DialogTitle className="text-base">AI GATEWAY</DialogTitle>
@@ -1299,14 +1588,14 @@ export default function TarotApp() {
                     </div>
 
                     {!savedKey && proxyEndpoint && (
-                        <div className="mb-4 rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2 text-center text-tiny text-slate-600">
+                        <div className="mb-4 rounded-xl bg-[#f4f6fc] border border-[#dce3f2] px-3 py-2 text-center text-tiny text-slate-600">
                             Site gateway enabled ({proxyEndpoint}). Add your own key below to override.
                         </div>
                     )}
 
                     {savedKey && (
-                        <div className="mb-4 flex items-center justify-between gap-2 bg-indigo-50/70 border border-indigo-100/70 rounded-xl px-3 py-2">
-                            <span className="flex items-center gap-1.5 text-xs-plus text-indigo-700 font-medium">
+                        <div className="mb-4 flex items-center justify-between gap-2 bg-[#eef1fa]/80 border border-[#cfd8ee] rounded-xl px-3 py-2">
+                            <span className="flex items-center gap-1.5 text-xs-plus text-[#4b5d9e] font-medium">
                                 <Check size={12} /> Saved {maskApiKey(savedKey)}
                             </span>
                             <button
@@ -1330,7 +1619,7 @@ export default function TarotApp() {
                         spellCheck={false}
                         aria-label="API key"
                         aria-invalid={Boolean(keyError)}
-                        className="w-full bg-slate-50 border border-slate-200/70 focus:border-indigo-300 focus:bg-white rounded-xl px-4 py-3 text-xs text-slate-700 placeholder:text-slate-400 outline-none transition-all font-mono"
+                        className="w-full bg-[#f6f7fb] border border-[#dce3f2] focus:border-[#8fa0d4] focus:bg-white rounded-xl px-4 py-3 text-xs text-slate-700 placeholder:text-slate-400 outline-none transition-all font-mono"
                     />
 
                     {/* 高级设置：自定义 Endpoint 与 Model */}
@@ -1338,14 +1627,14 @@ export default function TarotApp() {
                         <button
                             type="button"
                             onClick={() => setShowAdvancedApi((v) => !v)}
-                            className="inline-flex items-center gap-1.5 text-tiny text-slate-500 hover:text-indigo-600 transition-colors"
+                            className="inline-flex items-center gap-1.5 text-tiny text-slate-500 hover:text-[#4b5d9e] transition-colors"
                         >
                             <SlidersHorizontal size={11} />
                             <span>{showAdvancedApi ? 'Hide custom endpoint & model' : 'Custom endpoint & model'}</span>
                         </button>
 
                         {showAdvancedApi && (
-                            <div className="mt-2.5 space-y-2.5 rounded-xl bg-slate-50/80 border border-slate-200/60 p-3">
+                            <div className="mt-2.5 space-y-2.5 rounded-xl bg-[#f6f7fb] border border-[#dce3f2] p-3">
                                 <div>
                                     <label
                                         htmlFor="tarot-endpoint-input"
@@ -1361,7 +1650,7 @@ export default function TarotApp() {
                                         placeholder={DEFAULT_DIRECT_ENDPOINT}
                                         autoComplete="off"
                                         spellCheck={false}
-                                        className="w-full bg-white border border-slate-200/80 focus:border-indigo-300 rounded-lg px-3 py-2 text-tiny text-slate-700 placeholder:text-slate-400 outline-none font-mono"
+                                        className="w-full bg-white border border-[#dce3f2] focus:border-[#8fa0d4] rounded-lg px-3 py-2 text-tiny text-slate-700 placeholder:text-slate-400 outline-none font-mono"
                                     />
                                 </div>
                                 <div>
@@ -1379,7 +1668,7 @@ export default function TarotApp() {
                                         placeholder={defaultModel}
                                         autoComplete="off"
                                         spellCheck={false}
-                                        className="w-full bg-white border border-slate-200/80 focus:border-indigo-300 rounded-lg px-3 py-2 text-tiny text-slate-700 placeholder:text-slate-400 outline-none font-mono"
+                                        className="w-full bg-white border border-[#dce3f2] focus:border-[#8fa0d4] rounded-lg px-3 py-2 text-tiny text-slate-700 placeholder:text-slate-400 outline-none font-mono"
                                     />
                                 </div>
                                 {(savedEndpoint || savedModel || endpointInput || modelInput) && (
@@ -1387,7 +1676,7 @@ export default function TarotApp() {
                                         <button
                                             type="button"
                                             onClick={handleResetAdvanced}
-                                            className="text-micro uppercase tracking-[0.14em] text-slate-500 hover:text-indigo-600"
+                                            className="text-micro uppercase tracking-[0.14em] text-slate-500 hover:text-[#4b5d9e]"
                                         >
                                             Reset to defaults
                                         </button>
@@ -1405,7 +1694,7 @@ export default function TarotApp() {
                         Save
                     </Button>
 
-                    <div className="mt-5 pt-4 border-t border-slate-100">
+                    <div className="mt-5 pt-4 border-t border-[#e8ecf6]">
                         <div className="flex items-center justify-between gap-2 mb-2.5">
                             <span className="text-micro uppercase tracking-[0.2em] text-slate-500 font-semibold">
                                 How to get a key
@@ -1414,7 +1703,7 @@ export default function TarotApp() {
                                 href="https://platform.deepseek.com/api_keys"
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-tiny text-indigo-600 hover:text-indigo-700 font-medium transition-colors"
+                                className="inline-flex items-center gap-1 text-tiny text-[#4b5d9e] hover:text-[#3d4e8a] font-medium transition-colors"
                             >
                                 <span>Open DeepSeek API</span>
                                 <ExternalLink size={11} strokeWidth={1.8} />
@@ -1457,7 +1746,7 @@ export default function TarotApp() {
                                         return (
                                             <div key={`${c.id}-${idx}`} className="rounded-xl bg-slate-50/90 ring-1 ring-slate-900/[0.05] px-3.5 py-2.5">
                                                 <div className="flex items-center justify-between gap-2 mb-1">
-                                                    <span className="text-micro uppercase tracking-[0.18em] text-indigo-600 font-semibold">
+                                                    <span className="text-micro uppercase tracking-[0.18em] text-[#4b5d9e] font-semibold">
                                                         {c.position}
                                                     </span>
                                                     <Badge variant={c.isReversed ? 'reversed' : 'upright'} className="px-1.5 py-0 text-[8px]">
@@ -1467,7 +1756,7 @@ export default function TarotApp() {
                                                 <div className="font-serif text-xs-plus text-slate-900 font-medium">{c.name}</div>
                                                 <p className="text-mini text-slate-500 italic mt-0.5 leading-relaxed">“{c.meaning}”</p>
                                                 {cardAiText && (
-                                                    <p className="mt-2 pt-2 border-t border-slate-200/70 font-serif text-xs-plus leading-relaxed text-slate-700">
+                                                    <p className="mt-2 pt-2 border-t border-[#e1e6f3] font-serif text-xs-plus leading-relaxed text-slate-700">
                                                         {cardAiText}
                                                     </p>
                                                 )}
@@ -1479,7 +1768,7 @@ export default function TarotApp() {
                                     <>
                                         <Separator />
                                         <div>
-                                            <div className="text-micro uppercase tracking-[0.2em] text-indigo-600 font-semibold mb-1.5">
+                                            <div className="text-micro uppercase tracking-[0.2em] text-[#4b5d9e] font-semibold mb-1.5">
                                                 The Reading · Together
                                             </div>
                                             <p className="font-serif text-xs-plus leading-relaxed text-slate-700 whitespace-pre-line">
@@ -1521,10 +1810,10 @@ export default function TarotApp() {
                                         className="w-full text-left rounded-xl bg-slate-50/80 hover:bg-slate-100/80 ring-1 ring-slate-900/[0.05] px-3.5 py-3 transition-colors"
                                     >
                                         <div className="flex items-center justify-between gap-2 text-micro uppercase tracking-[0.16em] text-slate-500 mb-1">
-                                            <span className="inline-flex items-center gap-1.5 text-indigo-600 font-semibold">
+                                            <span className="inline-flex items-center gap-1.5 text-[#4b5d9e] font-semibold">
                                                 <span>{item.spreadName}</span>
                                                 {(item.aiReading || item.wholeReading) && (
-                                                    <Sparkles size={10} className="text-indigo-500" aria-label="Includes AI prophecy" />
+                                                    <Sparkles size={10} className="text-[#4b5d9e]" aria-label="Includes AI prophecy" />
                                                 )}
                                             </span>
                                             <span>{new Date(item.createdAt).toLocaleDateString()}</span>

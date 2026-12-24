@@ -165,7 +165,12 @@ const StageCardItem = React.memo(function StageCardItem({
                           rotate: entry.rotate ?? 0,
                           opacity: 1,
                       }
-                    : false
+                    : {
+                          x: (index % 2 === 0 ? -1 : 1) * Math.min(220, 48 + (index % 7) * 28),
+                          y: vp.h * 0.42 + (index % 5) * 14,
+                          rotate: (index % 2 === 0 ? -16 : 16),
+                          opacity: 0,
+                      }
             }
             animate={{
                 x: pose.x + shiftX,
@@ -176,7 +181,12 @@ const StageCardItem = React.memo(function StageCardItem({
             }}
             transition={{
                 ...spring,
-                delay: phase === 'pick' ? Math.min(index, 20) * 0.006 : 0,
+                delay:
+                    phase === 'shuffle'
+                        ? Math.min(index, 22) * 0.014
+                        : phase === 'pick'
+                          ? Math.min(index, 20) * 0.008
+                          : 0,
             }}
             onClick={() => interactive && onPick(card)}
             onFocus={() => {
@@ -256,6 +266,22 @@ export const CardStage: React.FC<CardStageProps> = ({
         }),
         [deck.length, slotTopBound, vp.h]
     );
+
+    /* ---------------- 洗牌两段式切牌节拍（分叠切牌 → 合拢） ---------------- */
+    const [shuffleSplit, setShuffleSplit] = useState(false);
+
+    useEffect(() => {
+        if (phase !== 'shuffle') {
+            setShuffleSplit(false);
+            return;
+        }
+        const t1 = window.setTimeout(() => setShuffleSplit(true), 240);
+        const t2 = window.setTimeout(() => setShuffleSplit(false), 740);
+        return () => {
+            window.clearTimeout(t1);
+            window.clearTimeout(t2);
+        };
+    }, [phase]);
 
     /* ---------------- 选牌扇面左右拖拽状态（rAF 节流 + Pointer Capture） ---------------- */
     const [fanOffset, setFanOffset] = useState(0);
@@ -531,10 +557,10 @@ export const CardStage: React.FC<CardStageProps> = ({
                 return;
             }
 
-            /* --- shuffle：全部收拢 --- */
+            /* --- shuffle：两段式左右切牌 → 合拢 --- */
             if (phase === 'shuffle') {
                 map.set(uuid, {
-                    pose: shufflePose(index, vp),
+                    pose: shufflePose(index, vp, shuffleSplit),
                     faceUp: false,
                     interactive: false,
                     dimmed: false,
@@ -542,9 +568,9 @@ export const CardStage: React.FC<CardStageProps> = ({
                 return;
             }
 
-            /* --- river：由外层卡带负责 --- */
+            /* --- river：待机 --- */
             map.set(uuid, {
-                pose: shufflePose(index, vp),
+                pose: shufflePose(index, vp, false),
                 faceUp: true,
                 interactive: false,
                 dimmed: false,
@@ -552,7 +578,7 @@ export const CardStage: React.FC<CardStageProps> = ({
         });
 
         return map;
-    }, [deck, phase, spread.layout, vp, reserved, chosen, slotContext, fanOffset]);
+    }, [deck, phase, spread.layout, vp, reserved, chosen, slotContext, fanOffset, shuffleSplit]);
 
     const dragSpring = useMemo<StageSpring>(
         () => ({ type: 'spring', stiffness: 900, damping: 60 }),
@@ -562,6 +588,7 @@ export const CardStage: React.FC<CardStageProps> = ({
 
     return (
         <div
+            data-phase={phase}
             className={`absolute inset-0 z-20 ${phase === 'pick' ? 'pointer-events-auto select-none' : 'pointer-events-none'} ${isDraggingFan ? 'cursor-grabbing' : phase === 'pick' ? 'cursor-grab' : ''}`}
             style={{ touchAction: phase === 'pick' ? 'none' : undefined }}
             onPointerDown={handleFanPointerDown}
@@ -570,15 +597,16 @@ export const CardStage: React.FC<CardStageProps> = ({
             onPointerCancel={handleFanPointerUp}
             onWheel={handleFanWheel}
         >
-            {/* pick 阶段的牌阵空位 */}
+            {/* pick 阶段的牌阵空位（当前待抽位柔和呼吸高亮） */}
             {phase === 'pick' &&
                 Array.from({ length: spread.cardCount }).map((_, i) => {
                     const p = slotHintPose(i, spread.layout, vp, slotContext);
                     const filled = chosen.length > i;
+                    const isNext = chosen.length === i;
                     return (
                         <div
                             key={`slot-${i}`}
-                            className="absolute left-1/2 top-1/2 pointer-events-none"
+                            className="absolute left-1/2 top-1/2 pointer-events-none transition-all duration-300"
                             style={{
                                 width: CARD_W,
                                 height: CARD_H,
@@ -588,8 +616,17 @@ export const CardStage: React.FC<CardStageProps> = ({
                                 opacity: filled ? 0 : 1,
                             }}
                         >
-                            <div className="w-full h-full rounded-xl border border-dashed border-indigo-400/45 bg-indigo-50/30 flex flex-col items-center justify-center gap-1.5">
-                                <span className="text-tiny tracking-[0.18em] text-indigo-600/80 font-serif">
+                            <div
+                                className={`w-full h-full rounded-xl border border-dashed backdrop-blur-sm flex flex-col items-center justify-center gap-1.5 px-2 text-center transition-colors duration-300 ${
+                                    isNext
+                                        ? 'border-[#4b5d9e]/75 bg-[#fdfcff]/72 shadow-[0_12px_28px_-14px_rgba(75,93,158,0.42)]'
+                                        : 'border-[#8a98c4]/45 bg-[#fdfcff]/42'
+                                }`}
+                            >
+                                <span className="text-[9px] font-mono tabular-nums text-[#636ca8]/75">
+                                    0{i + 1}
+                                </span>
+                                <span className="text-tiny tracking-[0.14em] text-[#4b5d9e] font-serif leading-snug">
                                     {spread.positions[i]?.name}
                                 </span>
                             </div>
@@ -630,8 +667,8 @@ export const CardStage: React.FC<CardStageProps> = ({
 
             {/* pick 阶段底部轻提示 */}
             {phase === 'pick' && fanRange > 10 && (
-                <div className="fixed inset-x-0 bottom-5 z-40 pointer-events-none text-center">
-                    <span className="text-micro uppercase tracking-[0.28em] text-slate-500">
+                <div className="fixed inset-x-0 bottom-4 z-40 pointer-events-none flex justify-center">
+                    <span className="rounded-full border border-[#d5dced]/80 bg-[#fdfcff]/78 px-4 py-1 text-micro uppercase tracking-[0.26em] text-[#556199] backdrop-blur-md">
                         ← Drag or scroll to fan the deck →
                     </span>
                 </div>

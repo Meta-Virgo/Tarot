@@ -7,6 +7,7 @@ import { TextReveal, TextShimmer } from '@/components/ui/text-effect';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { spreadStats, statsLine } from '@/lib/spread-stats';
+import { EASE_REVEAL } from '@/lib/motion';
 import { READING_ERROR_HINT, type ReadingErrorCode } from '../../services/deepseekService';
 import type { CardInstance, Spread } from '../../types';
 
@@ -47,7 +48,8 @@ const FOCUSABLE_SELECTOR =
     'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
- * 全屏渐进式神谕剧场（支持 SSE 流式渐进解锁、终章失败独立重试与无障碍焦点管理）
+ * 全屏渐进式神谕剧场（三段式固定视口结构：顶栏 + 独立滚动中心舞台 + 底部常驻操作栏）
+ * 确保任意文本长度下底部按钮永不被裁剪，视觉与雾靛星轮体系完全一致。
  */
 export const WholeReading: React.FC<WholeReadingProps> = ({
     open,
@@ -68,6 +70,7 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
     const [step, setStep] = useState(0);
     const wasOpenRef = useRef(false);
     const dialogRef = useRef<HTMLDivElement | null>(null);
+    const scrollAreaRef = useRef<HTMLDivElement | null>(null);
     const closeBtnRef = useRef<HTMLButtonElement | null>(null);
     const previouslyFocusedRef = useRef<HTMLElement | null>(null);
 
@@ -91,6 +94,12 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
         !isWholeStage &&
         Boolean(rawActiveSegment) &&
         !(perCardSegments[step + 1] ?? '').trim();
+
+    // 切步时平滑回到滚动区顶部
+    useEffect(() => {
+        if (!open) return;
+        scrollAreaRef.current?.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+    }, [step, open, reduceMotion]);
 
     // 仅在弹窗从关到开时复位到第 1 张牌，并管理焦点进入/归还
     useEffect(() => {
@@ -168,6 +177,7 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
     }, [open]);
 
     const wholeErrorHint = wholeError ? READING_ERROR_HINT[wholeError] : null;
+    const totalSteps = cards.length + 1;
 
     return (
         <AnimatePresence>
@@ -175,16 +185,16 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
                 <motion.div
                     ref={dialogRef}
                     tabIndex={-1}
-                    className="fixed inset-0 z-[60] outline-none"
+                    className="fixed inset-0 z-[60] flex flex-col overflow-hidden outline-none"
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
-                    transition={{ duration: reduceMotion ? 0.15 : 0.45, ease: [0.16, 1, 0.3, 1] }}
+                    transition={{ duration: reduceMotion ? 0.15 : 0.42, ease: EASE_REVEAL }}
                     role="dialog"
                     aria-modal="true"
                     aria-label="Full tarot prophecy"
                 >
-                    {/* 柔和雾感底幕 */}
+                    {/* 柔和雾靛纸感底幕 */}
                     <div
                         className="absolute inset-0 backdrop-blur-[16px]"
                         style={{
@@ -193,133 +203,179 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
                         }}
                     />
 
-                    {/* 冷白 · 雾靛通透星轮背景（严格保持原壁纸 78.1%, 65.3% 坐标） */}
+                    {/* 冷白 · 雾靛星轮背景（严格锁定原壁纸 78.1%, 65.3% 坐标） */}
                     <motion.div
                         className="pointer-events-none absolute inset-0 overflow-hidden"
                         initial={{ opacity: 0 }}
                         animate={{
-                            opacity: loading || isWholeLoading ? 0.56 : isWholeStage ? 0.36 : 0.3,
+                            opacity: loading || isWholeLoading ? 0.56 : isWholeStage ? 0.38 : 0.32,
                         }}
                         exit={{ opacity: 0 }}
                         transition={{
-                            duration: reduceMotion ? 0.15 : 0.9,
-                            ease: [0.16, 1, 0.3, 1],
+                            duration: reduceMotion ? 0.15 : 0.85,
+                            ease: EASE_REVEAL,
                         }}
                     >
                         <StarwheelBackdrop />
                     </motion.div>
 
-                    {/* 中心羽化冷白纸幕：保障正文在星轮上方 100% 清晰易读 */}
+                    {/* 中心羽化纸幕：保障正文清晰可读 */}
                     <div
                         className="pointer-events-none absolute inset-0"
                         style={{
                             background:
-                                'radial-gradient(ellipse 68% 72% at 50% 50%, rgba(245,246,251,0.82) 0%, rgba(245,246,251,0.48) 55%, rgba(245,246,251,0) 100%)',
+                                'radial-gradient(ellipse 70% 74% at 50% 48%, rgba(245,246,251,0.82) 0%, rgba(245,246,251,0.44) 56%, rgba(245,246,251,0) 100%)',
                         }}
                     />
 
-                    {/* 右上角关闭按钮 */}
-                    <button
-                        ref={closeBtnRef}
-                        type="button"
-                        onClick={onClose}
-                        aria-label="Close the prophecy"
-                        className="absolute right-6 top-6 z-20 flex h-10 w-10 items-center justify-center rounded-full border border-white/90 bg-white/85 text-slate-600 backdrop-blur-md shadow-xs transition-all duration-300 hover:bg-white hover:text-indigo-600 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/70"
-                    >
-                        <X size={16} strokeWidth={1.7} />
-                    </button>
+                    {/* ================= 顶部固定栏：眉标 + 进度点 + 关闭 ================= */}
+                    <header className="relative z-20 shrink-0 px-4 md:px-8 pt-4 pb-3 border-b border-[#d5dced]/55 bg-[#f3f4f8]/62 backdrop-blur-md">
+                        <div className="max-w-[920px] mx-auto grid grid-cols-[44px_1fr_44px] items-center gap-3">
+                            <div />
 
-                    {/* 主舞台（收紧纵向留白确保 800px 视口底部按钮完整露出） */}
-                    <div className="relative z-10 h-full w-full overflow-y-auto custom-scrollbar">
-                        <div className="min-h-full flex flex-col items-center justify-center px-5 py-8 md:px-10 md:py-10">
+                            <div className="text-center min-w-0">
+                                <div className="text-[10.5px] font-semibold uppercase tracking-[0.3em] text-[#4b5d9e] truncate">
+                                    {loading
+                                        ? `${spread.name} · Divining`
+                                        : isWholeStage
+                                          ? `${spread.name} · Synthesis`
+                                          : `${spread.name} · Card ${step + 1} of ${cards.length}`}
+                                </div>
+                                {question?.trim() && (
+                                    <p className="mt-1 font-serif text-xs md:text-sm text-slate-600 italic truncate">
+                                        “{question.trim()}”
+                                    </p>
+                                )}
+
+                                {/* 可点击进度点（每张牌 + 终章汇聚） */}
+                                {!loading && totalSteps > 1 && (
+                                    <div className="mt-2.5 flex items-center justify-center gap-1.5" role="tablist" aria-label="Prophecy steps">
+                                        {Array.from({ length: totalSteps }).map((_, idx) => {
+                                            const active = step === idx;
+                                            const isSyn = idx === cards.length;
+                                            return (
+                                                <button
+                                                    key={idx}
+                                                    type="button"
+                                                    role="tab"
+                                                    aria-selected={active}
+                                                    aria-label={
+                                                        isSyn
+                                                            ? 'Final synthesis'
+                                                            : `Card ${idx + 1}: ${cards[idx]?.name ?? ''}`
+                                                    }
+                                                    onClick={() => setStep(idx)}
+                                                    className={`h-1.5 rounded-full transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/60 ${
+                                                        active
+                                                            ? 'w-7 bg-[#4b5d9e]'
+                                                            : isSyn
+                                                              ? 'w-3 bg-[#9eabcf]/80 hover:bg-[#6b7ec2]'
+                                                              : 'w-2 bg-[#c3cef0] hover:bg-[#8fa0d4]'
+                                                    }`}
+                                                />
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="flex justify-end">
+                                <button
+                                    ref={closeBtnRef}
+                                    type="button"
+                                    onClick={onClose}
+                                    aria-label="Close the prophecy"
+                                    className="flex h-9 w-9 items-center justify-center rounded-full border border-[#d5dced] bg-[#fdfcff]/88 text-slate-600 backdrop-blur-md shadow-xs transition-all duration-300 hover:bg-white hover:border-[#8fa0d4] hover:text-[#4b5d9e] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2]/60"
+                                >
+                                    <X size={16} strokeWidth={1.7} />
+                                </button>
+                            </div>
+                        </div>
+                    </header>
+
+                    {/* ================= 中部独立滚动舞台 ================= */}
+                    <div
+                        ref={scrollAreaRef}
+                        className="relative z-10 flex-1 min-h-0 w-full overflow-y-auto custom-scrollbar"
+                    >
+                        <div className="min-h-full flex flex-col items-center justify-center px-4 py-6 md:px-10 md:py-8">
                             {loading ? (
-                                /* ================= 首字等待态：仅在首段首 token 到达前显示 ================= */
+                                /* 首字等待态 */
                                 <motion.div
                                     key="loading"
-                                    initial={{ opacity: 0, y: 8 }}
+                                    initial={{ opacity: 0, y: 10 }}
                                     animate={{ opacity: 1, y: 0 }}
-                                    exit={{ opacity: 0, y: -8 }}
-                                    transition={{ duration: 0.5 }}
-                                    className="text-center space-y-3"
+                                    exit={{ opacity: 0, y: -10 }}
+                                    transition={{ duration: 0.45, ease: EASE_REVEAL }}
+                                    className="rounded-3xl border border-[#d5dced]/90 bg-[#fdfcff]/82 backdrop-blur-xl px-8 py-9 text-center space-y-3 shadow-[0_24px_64px_-32px_rgba(55,67,117,0.22)] max-w-md"
                                 >
-                                    <TextShimmer className="font-serif text-base md:text-lg tracking-[0.22em] text-slate-600">
+                                    <div className="mx-auto h-2 w-2 rounded-full bg-[#4b5d9e] animate-pulse" />
+                                    <TextShimmer className="font-serif text-base md:text-lg tracking-[0.22em] text-[#3d4e8a]">
                                         {loadingLabel}
                                     </TextShimmer>
                                     {question?.trim() && (
-                                        <p className="font-serif text-xs md:text-sm text-slate-500 italic max-w-md mx-auto">
+                                        <p className="font-serif text-xs md:text-sm text-slate-500 italic">
                                             “{question.trim()}”
                                         </p>
                                     )}
                                 </motion.div>
                             ) : (
-                                /* ================= 渐进式演绎（逐张流式浮现 → 终章汇聚） ================= */
-                                <div className="w-full max-w-[780px] flex flex-col items-center">
-                                    {/* 顶部轻量眉标 */}
-                                    <div className="text-center mb-6 md:mb-8">
-                                        <div className="text-[11px] font-semibold uppercase tracking-[0.32em] text-indigo-600">
-                                            {isWholeStage
-                                                ? `${spread.name} · Synthesis`
-                                                : `${spread.name} · ${step + 1} / ${cards.length}`}
-                                        </div>
-                                        {question?.trim() && (
-                                            <p className="mt-1.5 font-serif text-sm md:text-base text-slate-600 italic max-w-lg mx-auto">
-                                                “{question.trim()}”
-                                            </p>
-                                        )}
-                                    </div>
-
+                                <div className="w-full max-w-[820px] flex flex-col items-center">
                                     <AnimatePresence mode="wait">
                                         {!isWholeStage && activeCard ? (
-                                            /* -------- 单张牌渐进浮现舞台 -------- */
+                                            /* -------- 单张牌剧场卡片 -------- */
                                             <motion.div
                                                 key={`card-step-${activeCard.uuid}`}
-                                                initial={{ opacity: 0 }}
-                                                animate={{ opacity: 1 }}
+                                                initial={{ opacity: 0, y: 12 }}
+                                                animate={{ opacity: 1, y: 0 }}
                                                 exit={{ opacity: 0, y: -12 }}
-                                                transition={{ duration: reduceMotion ? 0.15 : 0.45 }}
-                                                className="w-full flex flex-col md:flex-row items-center justify-center gap-7 md:gap-11"
+                                                transition={{ duration: reduceMotion ? 0.15 : 0.38, ease: EASE_REVEAL }}
+                                                className="w-full rounded-3xl border border-[#d5dced]/90 bg-[#fdfcff]/84 backdrop-blur-xl px-6 py-7 md:px-10 md:py-9 shadow-[0_24px_68px_-32px_rgba(55,67,117,0.24)] flex flex-col md:flex-row items-center md:items-start gap-7 md:gap-10"
                                             >
-                                                {/* 卡牌自雾中浮现 */}
+                                                {/* 卡牌本体 */}
                                                 <motion.div
-                                                    initial={{ opacity: 0, y: 26, scale: 0.88, rotate: -3 }}
+                                                    initial={{ opacity: 0, y: 20, scale: 0.9, rotate: -2.5 }}
                                                     animate={{ opacity: 1, y: 0, scale: 1, rotate: 0 }}
                                                     transition={{
-                                                        duration: reduceMotion ? 0.15 : 0.78,
-                                                        ease: [0.16, 1, 0.3, 1],
+                                                        duration: reduceMotion ? 0.15 : 0.65,
+                                                        ease: EASE_REVEAL,
                                                     }}
                                                     className="relative shrink-0"
                                                 >
-                                                    <div className="absolute -inset-4 rounded-3xl bg-indigo-200/35 blur-2xl pointer-events-none" />
-                                                    <div className="relative w-[138px] h-[216px] md:w-[156px] md:h-[244px] rounded-[10px] shadow-[0_18px_46px_-18px_rgba(40,42,66,0.34)] ring-1 ring-white/90 overflow-hidden">
+                                                    <div className="absolute -inset-4 rounded-3xl bg-[#b9c6e8]/35 blur-2xl pointer-events-none" />
+                                                    <div className="relative w-[134px] h-[210px] md:w-[158px] md:h-[248px] rounded-[10px] shadow-[0_18px_44px_-18px_rgba(40,42,66,0.34)] ring-1 ring-white/95 overflow-hidden">
                                                         <CardFront card={activeCard} isReversed={activeCard.isReversed} />
                                                     </div>
                                                 </motion.div>
 
-                                                {/* 对应解读（流式实时输出 / 完成后逐词揭示） */}
+                                                {/* 对应解读正文 */}
                                                 <motion.div
-                                                    initial={{ opacity: 0, y: 14 }}
+                                                    initial={{ opacity: 0, y: 10 }}
                                                     animate={{ opacity: 1, y: 0 }}
                                                     transition={{
-                                                        duration: reduceMotion ? 0.15 : 0.65,
-                                                        delay: reduceMotion ? 0 : 0.22,
-                                                        ease: [0.16, 1, 0.3, 1],
+                                                        duration: reduceMotion ? 0.15 : 0.5,
+                                                        delay: reduceMotion ? 0 : 0.14,
+                                                        ease: EASE_REVEAL,
                                                     }}
-                                                    className="flex-1 max-w-md text-center md:text-left"
+                                                    className="flex-1 min-w-0 text-center md:text-left"
                                                 >
                                                     <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 mb-3">
-                                                        <Badge variant="outline" className="text-[10px] border-indigo-200/80 text-indigo-600 bg-white/85">
+                                                        <Badge variant="outline" className="text-[10px]">
                                                             {spread.positions[step]?.name ?? `Card ${step + 1}`}
                                                         </Badge>
                                                         <Badge variant={activeCard.isReversed ? 'reversed' : 'upright'} className="text-[10px]">
                                                             {activeCard.isReversed ? 'Reversed' : 'Upright'}
                                                         </Badge>
+                                                        <Badge variant="secondary" className="text-[10px]">
+                                                            {activeCard.element}
+                                                        </Badge>
                                                     </div>
 
-                                                    <h2 className="font-serif text-2xl md:text-3xl text-slate-900 font-normal tracking-wide mb-4">
+                                                    <h2 className="font-serif text-2xl md:text-[28px] text-slate-900 font-normal tracking-wide mb-3.5">
                                                         {activeCard.name}
                                                     </h2>
 
-                                                    <div className="font-serif text-[16px] md:text-[17.5px] leading-[1.95] text-slate-700 font-light min-h-[4.5rem]">
+                                                    <div className="font-serif text-[15.5px] md:text-[17px] leading-[1.92] text-slate-700 font-light min-h-[4.5rem]">
                                                         {isPerCardStreaming ? (
                                                             rawActiveSegment ? (
                                                                 <p>
@@ -327,7 +383,7 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
                                                                     {isCurrentSegmentStreaming && (
                                                                         <span
                                                                             aria-hidden="true"
-                                                                            className="inline-block w-1.5 h-4 ml-1 align-middle rounded-full bg-indigo-400/80 animate-pulse"
+                                                                            className="inline-block w-1.5 h-4 ml-1 align-middle rounded-full bg-[#4b5d9e]/80 animate-pulse"
                                                                         />
                                                                     )}
                                                                 </p>
@@ -338,29 +394,29 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
                                                             )
                                                         ) : (
                                                             <p>
-                                                                <TextReveal stagger={0.018}>{activeSegment}</TextReveal>
+                                                                <TextReveal stagger={0.015}>{activeSegment}</TextReveal>
                                                             </p>
                                                         )}
                                                     </div>
                                                 </motion.div>
                                             </motion.div>
                                         ) : (
-                                            /* -------- 终章：众牌汇聚成星弧，凝聚成最终文章 -------- */
+                                            /* -------- 终章：众牌汇聚星弧 + 最终总结 -------- */
                                             <motion.div
                                                 key="whole-synthesis"
-                                                initial={{ opacity: 0 }}
-                                                animate={{ opacity: 1 }}
-                                                exit={{ opacity: 0 }}
-                                                transition={{ duration: reduceMotion ? 0.15 : 0.5 }}
+                                                initial={{ opacity: 0, y: 10 }}
+                                                animate={{ opacity: 1, y: 0 }}
+                                                exit={{ opacity: 0, y: -10 }}
+                                                transition={{ duration: reduceMotion ? 0.15 : 0.42, ease: EASE_REVEAL }}
                                                 className="w-full flex flex-col items-center"
                                             >
-                                                {/* 众牌汇聚星弧：可点击任意一张回看单牌 */}
-                                                <div className="flex items-end justify-center mb-7 md:mb-9 pt-2">
+                                                {/* 众牌汇聚星弧：点击任意牌快速回看 */}
+                                                <div className="flex items-end justify-center mb-6 pt-1">
                                                     {cards.map((card, i) => {
                                                         const mid = (cards.length - 1) / 2;
                                                         const norm = mid === 0 ? 0 : (i - mid) / mid;
-                                                        const rot = norm * (cards.length > 5 ? 10 : 8);
-                                                        const arcY = norm * norm * (cards.length > 5 ? 12 : 10);
+                                                        const rot = norm * (cards.length > 5 ? 9 : 7.5);
+                                                        const arcY = norm * norm * (cards.length > 5 ? 11 : 9);
                                                         const compact = cards.length > 5;
                                                         return (
                                                             <motion.button
@@ -371,9 +427,9 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
                                                                 title={`${spread.positions[i]?.name}: ${card.name}`}
                                                                 initial={{
                                                                     opacity: 0,
-                                                                    y: -26,
-                                                                    x: -norm * 40,
-                                                                    scale: 0.72,
+                                                                    y: -22,
+                                                                    x: -norm * 36,
+                                                                    scale: 0.76,
                                                                 }}
                                                                 animate={{
                                                                     opacity: 1,
@@ -384,14 +440,14 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
                                                                 }}
                                                                 transition={{
                                                                     type: 'spring',
-                                                                    stiffness: 240,
+                                                                    stiffness: 250,
                                                                     damping: 26,
-                                                                    delay: reduceMotion ? 0 : i * 0.055,
+                                                                    delay: reduceMotion ? 0 : i * 0.05,
                                                                 }}
-                                                                className={`relative rounded-[6px] overflow-hidden shadow-[0_10px_24px_-12px_rgba(40,42,66,0.34)] ring-1 ring-white transition-transform duration-300 hover:-translate-y-2 hover:z-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                                                                className={`relative rounded-[6px] overflow-hidden shadow-[0_10px_24px_-12px_rgba(40,42,66,0.34)] ring-1 ring-white transition-transform duration-300 hover:-translate-y-2 hover:z-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2] ${
                                                                     compact
-                                                                        ? 'w-[46px] h-[72px] md:w-[56px] md:h-[88px] -ml-2.5 first:ml-0'
-                                                                        : 'w-[62px] h-[97px] md:w-[74px] md:h-[116px] -ml-2 first:ml-0'
+                                                                        ? 'w-[44px] h-[69px] md:w-[54px] md:h-[85px] -ml-2.5 first:ml-0'
+                                                                        : 'w-[58px] h-[91px] md:w-[70px] md:h-[110px] -ml-2 first:ml-0'
                                                                 }`}
                                                             >
                                                                 <CardFront card={card} isReversed={card.isReversed} />
@@ -400,16 +456,16 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
                                                     })}
                                                 </div>
 
-                                                {/* 汇聚而成的最终总结文章 */}
+                                                {/* 最终叙事卡片 */}
                                                 <motion.div
-                                                    initial={{ opacity: 0, y: 18 }}
+                                                    initial={{ opacity: 0, y: 14 }}
                                                     animate={{ opacity: 1, y: 0 }}
                                                     transition={{
-                                                        duration: reduceMotion ? 0.15 : 0.75,
-                                                        delay: reduceMotion ? 0 : 0.28,
-                                                        ease: [0.16, 1, 0.3, 1],
+                                                        duration: reduceMotion ? 0.15 : 0.62,
+                                                        delay: reduceMotion ? 0 : 0.2,
+                                                        ease: EASE_REVEAL,
                                                     }}
-                                                    className="w-full max-w-[680px] rounded-3xl border border-white/90 bg-white/82 backdrop-blur-xl px-7 py-8 md:px-11 md:py-10 shadow-[0_24px_70px_-34px_rgba(30,41,59,0.22)]"
+                                                    className="w-full max-w-[720px] rounded-3xl border border-[#d5dced]/90 bg-[#fdfcff]/86 backdrop-blur-xl px-6 py-7 md:px-10 md:py-9 shadow-[0_24px_68px_-32px_rgba(55,67,117,0.22)]"
                                                 >
                                                     {wholeError ? (
                                                         <div className="flex flex-col items-center text-center py-4 space-y-4">
@@ -432,29 +488,29 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
                                                         </div>
                                                     ) : isWholeLoading || isPerCardStreaming ? (
                                                         paragraphs.length > 0 ? (
-                                                            <div className="space-y-5">
-                                                                <div className="font-serif text-[16.5px] md:text-[18px] leading-[2.05] text-slate-700 space-y-5">
+                                                            <div className="space-y-4">
+                                                                <div className="font-serif text-[16px] md:text-[17.5px] leading-[2] text-slate-700 space-y-4">
                                                                     {paragraphs.map((paragraph, i) => (
                                                                         <p key={i}>
                                                                             {paragraph}
                                                                             {i === paragraphs.length - 1 && (
                                                                                 <span
                                                                                     aria-hidden="true"
-                                                                                    className="inline-block w-1.5 h-4 ml-1 align-middle rounded-full bg-indigo-400/80 animate-pulse"
+                                                                                    className="inline-block w-1.5 h-4 ml-1 align-middle rounded-full bg-[#4b5d9e]/80 animate-pulse"
                                                                                 />
                                                                             )}
                                                                         </p>
                                                                     ))}
                                                                 </div>
                                                                 <div className="text-center pt-1">
-                                                                    <TextShimmer className="text-xs tracking-[0.22em] text-slate-500 uppercase">
+                                                                    <TextShimmer className="text-xs tracking-[0.22em] text-[#556199] uppercase">
                                                                         Weaving synthesis…
                                                                     </TextShimmer>
                                                                 </div>
                                                             </div>
                                                         ) : (
                                                             <div className="py-8 text-center space-y-2">
-                                                                <TextShimmer className="font-serif text-base tracking-[0.2em] text-slate-600">
+                                                                <TextShimmer className="font-serif text-base tracking-[0.2em] text-[#4b5d9e]">
                                                                     {isPerCardStreaming
                                                                         ? 'Finishing card notes before weaving…'
                                                                         : 'Weaving the spread together…'}
@@ -462,10 +518,10 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
                                                             </div>
                                                         )
                                                     ) : paragraphs.length > 0 ? (
-                                                        <div className="font-serif text-[16.5px] md:text-[18px] leading-[2.05] text-slate-700 space-y-5">
+                                                        <div className="font-serif text-[16px] md:text-[17.5px] leading-[2] text-slate-700 space-y-4">
                                                             {paragraphs.map((paragraph, i) => (
                                                                 <p key={i}>
-                                                                    <TextReveal stagger={0.015}>{paragraph}</TextReveal>
+                                                                    <TextReveal stagger={0.013}>{paragraph}</TextReveal>
                                                                 </p>
                                                             ))}
                                                         </div>
@@ -488,7 +544,7 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
                                                     )}
 
                                                     {line.length > 0 && (
-                                                        <div className="mt-7 pt-5 border-t border-slate-200/60 flex flex-wrap items-center justify-center gap-2">
+                                                        <div className="mt-6 pt-5 border-t border-[#e1e6f3] flex flex-wrap items-center justify-center gap-2">
                                                             {line.map((part) => (
                                                                 <Badge
                                                                     key={part}
@@ -504,68 +560,72 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
                                             </motion.div>
                                         )}
                                     </AnimatePresence>
-
-                                    {/* 底部递进控制栏 */}
-                                    <div className="mt-9 md:mt-11 flex flex-wrap items-center justify-center gap-3">
-                                        {!isWholeStage ? (
-                                            <>
-                                                {step > 0 && (
-                                                    <Button
-                                                        variant="outline"
-                                                        size="sm"
-                                                        onClick={() => setStep((s) => Math.max(0, s - 1))}
-                                                        className="px-4"
-                                                    >
-                                                        <ArrowLeft size={13} />
-                                                        <span>Previous</span>
-                                                    </Button>
-                                                )}
-
-                                                <Button
-                                                    size="default"
-                                                    onClick={() => setStep((s) => s + 1)}
-                                                    className="px-7 tracking-[0.2em] uppercase"
-                                                >
-                                                    {step < cards.length - 1 ? (
-                                                        <>
-                                                            <span>Next Card</span>
-                                                            <ArrowRight size={13} />
-                                                        </>
-                                                    ) : (
-                                                        <>
-                                                            <Sparkles size={13} />
-                                                            <span>Converge the Spread</span>
-                                                        </>
-                                                    )}
-                                                </Button>
-
-                                                {step < cards.length - 1 && (
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        onClick={() => setStep(cards.length)}
-                                                        className="text-slate-600 hover:text-indigo-600"
-                                                    >
-                                                        Skip to Summary
-                                                    </Button>
-                                                )}
-                                            </>
-                                        ) : (
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                onClick={() => setStep(0)}
-                                                className="px-5"
-                                            >
-                                                <RotateCcw size={12} />
-                                                <span>Replay Card by Card</span>
-                                            </Button>
-                                        )}
-                                    </div>
                                 </div>
                             )}
                         </div>
                     </div>
+
+                    {/* ================= 底部固定操作栏（任意长文绝不裁剪） ================= */}
+                    {!loading && (
+                        <footer className="relative z-20 shrink-0 border-t border-[#d5dced]/65 bg-[#f3f4f8]/78 backdrop-blur-md px-4 py-3.5 pb-[max(0.9rem,env(safe-area-inset-bottom))]">
+                            <div className="max-w-[820px] mx-auto flex flex-wrap items-center justify-center gap-2.5 md:gap-3">
+                                {!isWholeStage ? (
+                                    <>
+                                        {step > 0 && (
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={() => setStep((s) => Math.max(0, s - 1))}
+                                                className="px-4"
+                                            >
+                                                <ArrowLeft size={13} />
+                                                <span>Previous</span>
+                                            </Button>
+                                        )}
+
+                                        <Button
+                                            size="default"
+                                            onClick={() => setStep((s) => s + 1)}
+                                            className="px-7 tracking-[0.2em] uppercase"
+                                        >
+                                            {step < cards.length - 1 ? (
+                                                <>
+                                                    <span>Next Card</span>
+                                                    <ArrowRight size={13} />
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Sparkles size={13} />
+                                                    <span>Converge the Spread</span>
+                                                </>
+                                            )}
+                                        </Button>
+
+                                        {step < cards.length - 1 && (
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => setStep(cards.length)}
+                                                className="text-slate-600 hover:text-[#4b5d9e]"
+                                            >
+                                                Skip to Summary
+                                            </Button>
+                                        )}
+                                    </>
+                                ) : (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => setStep(0)}
+                                        className="px-5"
+                                    >
+                                        <RotateCcw size={12} />
+                                        <span>Replay Card by Card</span>
+                                    </Button>
+                                )}
+                            </div>
+                        </footer>
+                    )}
                 </motion.div>
             )}
         </AnimatePresence>
