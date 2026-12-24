@@ -1,7 +1,8 @@
-import { 
-    Sparkles, Moon, Sun, Star, Heart, Skull, 
-    Scale, Sword, Crown, Zap, Anchor, 
-    Ghost, Eye, Cloud, RefreshCw, 
+import {
+    Sparkles, Moon, Sun, Star, Heart, Skull,
+    Scale, Sword, Crown, Zap, Anchor,
+    Feather, BookOpen, Flower2, KeyRound, Shield,
+    Flame, Lamp, RefreshCw, Hourglass, Link2, Bell,
     Circle, Layout, Triangle, Users, GitFork, Compass,
     Wand2, Coins, Globe
 } from 'lucide-react';
@@ -15,27 +16,27 @@ import { CardDefinition, Spread } from './types';
  * 牌义也一并换成英文短语：它们是印在牌上的话，不是给开发者看的中文注释。
  */
 const MAJORS: CardDefinition[] = [
-    { id: 0, name: "The Fool", icon: Ghost, element: "Air", upright: "New beginnings, adventure, innocence, freedom", reversed: "Recklessness, overreach, immaturity" },
+    { id: 0, name: "The Fool", icon: Feather, element: "Air", upright: "New beginnings, adventure, innocence, freedom", reversed: "Recklessness, overreach, immaturity" },
     { id: 1, name: "The Magician", icon: Sparkles, element: "Air", upright: "Will, skill, focus, manifestation", reversed: "Manipulation, scattered power, untapped talent" },
-    { id: 2, name: "The High Priestess", icon: Moon, element: "Water", upright: "Intuition, the unconscious, mystery, inner voice", reversed: "Ignored instinct, secrets, confusion" },
-    { id: 3, name: "The Empress", icon: Heart, element: "Earth", upright: "Abundance, nurture, creation, the body", reversed: "Creative block, over-giving, neglect" },
+    { id: 2, name: "The High Priestess", icon: BookOpen, element: "Water", upright: "Intuition, the unconscious, mystery, inner voice", reversed: "Ignored instinct, secrets, confusion" },
+    { id: 3, name: "The Empress", icon: Flower2, element: "Earth", upright: "Abundance, nurture, creation, the body", reversed: "Creative block, over-giving, neglect" },
     { id: 4, name: "The Emperor", icon: Crown, element: "Fire", upright: "Authority, structure, boundaries, protection", reversed: "Rigidity, control, stubbornness" },
-    { id: 5, name: "The Hierophant", icon: Anchor, element: "Earth", upright: "Tradition, teaching, belief, belonging", reversed: "Dogma, rebellion, empty ritual" },
+    { id: 5, name: "The Hierophant", icon: KeyRound, element: "Earth", upright: "Tradition, teaching, belief, belonging", reversed: "Dogma, rebellion, empty ritual" },
     { id: 6, name: "The Lovers", icon: Heart, element: "Air", upright: "Love, union, alignment, a real choice", reversed: "Disharmony, split values, avoidance" },
-    { id: 7, name: "The Chariot", icon: Sword, element: "Water", upright: "Willpower, momentum, victory, direction", reversed: "Drift, force, loss of control" },
-    { id: 8, name: "Strength", icon: Zap, element: "Fire", upright: "Courage, patience, gentle power, compassion", reversed: "Self-doubt, burnout, raw impulse" },
-    { id: 9, name: "The Hermit", icon: Eye, element: "Earth", upright: "Solitude, reflection, searching, guidance", reversed: "Isolation, withdrawal, refusing to look" },
+    { id: 7, name: "The Chariot", icon: Shield, element: "Water", upright: "Willpower, momentum, victory, direction", reversed: "Drift, force, loss of control" },
+    { id: 8, name: "Strength", icon: Flame, element: "Fire", upright: "Courage, patience, gentle power, compassion", reversed: "Self-doubt, burnout, raw impulse" },
+    { id: 9, name: "The Hermit", icon: Lamp, element: "Earth", upright: "Solitude, reflection, searching, guidance", reversed: "Isolation, withdrawal, refusing to look" },
     { id: 10, name: "Wheel of Fortune", icon: RefreshCw, element: "Fire", upright: "Cycles, turning points, fate, movement", reversed: "Resistance, bad timing, repeating loops" },
     { id: 11, name: "Justice", icon: Scale, element: "Air", upright: "Fairness, truth, cause and effect, accountability", reversed: "Imbalance, bias, avoiding the truth" },
     { id: 12, name: "The Hanged Man", icon: Anchor, element: "Water", upright: "Surrender, pause, a new angle, sacrifice", reversed: "Stagnation, delay, needless waiting" },
     { id: 13, name: "Death", icon: Skull, element: "Water", upright: "Endings, transformation, clearing, rebirth", reversed: "Refusing an ending, holding on, limbo" },
-    { id: 14, name: "Temperance", icon: Cloud, element: "Fire", upright: "Balance, moderation, patience, blending", reversed: "Excess, impatience, extremes" },
-    { id: 15, name: "The Devil", icon: Ghost, element: "Earth", upright: "Attachment, appetite, powerlessness, shadow", reversed: "Breaking free, reclaiming power, clarity" },
+    { id: 14, name: "Temperance", icon: Hourglass, element: "Fire", upright: "Balance, moderation, patience, blending", reversed: "Excess, impatience, extremes" },
+    { id: 15, name: "The Devil", icon: Link2, element: "Earth", upright: "Attachment, appetite, powerlessness, shadow", reversed: "Breaking free, reclaiming power, clarity" },
     { id: 16, name: "The Tower", icon: Zap, element: "Fire", upright: "Upheaval, revelation, collapse, awakening", reversed: "Averted crisis, fear of change, a slow crack" },
     { id: 17, name: "The Star", icon: Star, element: "Air", upright: "Hope, healing, inspiration, calm", reversed: "Discouragement, lost faith, dimmed light" },
     { id: 18, name: "The Moon", icon: Moon, element: "Water", upright: "Illusion, fear, dreams, the unclear", reversed: "Fears surfacing, fog lifting, truth emerging" },
     { id: 19, name: "The Sun", icon: Sun, element: "Fire", upright: "Joy, success, vitality, clarity", reversed: "A passing cloud, low energy, delay" },
-    { id: 20, name: "Judgement", icon: Scale, element: "Fire", upright: "Reckoning, awakening, forgiveness, a call", reversed: "Self-doubt, ignoring the call, regret" },
+    { id: 20, name: "Judgement", icon: Bell, element: "Fire", upright: "Reckoning, awakening, forgiveness, a call", reversed: "Self-doubt, ignoring the call, regret" },
     { id: 21, name: "The World", icon: Globe, element: "Earth", upright: "Completion, wholeness, arrival, travel", reversed: "Unfinished, no closure, almost there" },
 ];
 

@@ -332,7 +332,7 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
                                                 transition={{ duration: reduceMotion ? 0.15 : 0.38, ease: EASE_REVEAL }}
                                                 className="w-full rounded-3xl border border-[#d5dced]/90 bg-[#fdfcff]/84 backdrop-blur-xl px-6 py-7 md:px-10 md:py-9 shadow-[0_24px_68px_-32px_rgba(55,67,117,0.24)] flex flex-col md:flex-row items-center md:items-start gap-7 md:gap-10"
                                             >
-                                                {/* 卡牌本体 */}
+                                                {/* 卡牌本体（按 120×188 基准画布等比缩放，保证边框与文字比例完全一致） */}
                                                 <motion.div
                                                     initial={{ opacity: 0, y: 20, scale: 0.9, rotate: -2.5 }}
                                                     animate={{ opacity: 1, y: 0, scale: 1, rotate: 0 }}
@@ -343,8 +343,23 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
                                                     className="relative shrink-0"
                                                 >
                                                     <div className="absolute -inset-4 rounded-3xl bg-[#b9c6e8]/35 blur-2xl pointer-events-none" />
-                                                    <div className="relative w-[134px] h-[210px] md:w-[158px] md:h-[248px] rounded-[10px] shadow-[0_18px_44px_-18px_rgba(40,42,66,0.34)] ring-1 ring-white/95 overflow-hidden">
-                                                        <CardFront card={activeCard} isReversed={activeCard.isReversed} />
+                                                    <div
+                                                        className="relative [--cs:1.12] md:[--cs:1.32] rounded-[10px] shadow-[0_18px_44px_-18px_rgba(40,42,66,0.34)] ring-1 ring-white/95 overflow-hidden"
+                                                        style={{
+                                                            width: 'calc(120px * var(--cs))',
+                                                            height: 'calc(188px * var(--cs))',
+                                                        }}
+                                                    >
+                                                        <div
+                                                            className="origin-top-left"
+                                                            style={{
+                                                                width: 120,
+                                                                height: 188,
+                                                                transform: 'scale(var(--cs))',
+                                                            }}
+                                                        >
+                                                            <CardFront card={activeCard} isReversed={activeCard.isReversed} />
+                                                        </div>
                                                     </div>
                                                 </motion.div>
 
@@ -444,13 +459,26 @@ export const WholeReading: React.FC<WholeReadingProps> = ({
                                                                     damping: 26,
                                                                     delay: reduceMotion ? 0 : i * 0.05,
                                                                 }}
-                                                                className={`relative rounded-[6px] overflow-hidden shadow-[0_10px_24px_-12px_rgba(40,42,66,0.34)] ring-1 ring-white transition-transform duration-300 hover:-translate-y-2 hover:z-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2] ${
+                                                                className={`relative shrink-0 rounded-[6px] overflow-hidden shadow-[0_10px_24px_-12px_rgba(40,42,66,0.34)] ring-1 ring-white transition-transform duration-300 hover:-translate-y-2.5 hover:z-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6b7ec2] ${
                                                                     compact
-                                                                        ? 'w-[44px] h-[69px] md:w-[54px] md:h-[85px] -ml-2.5 first:ml-0'
-                                                                        : 'w-[58px] h-[91px] md:w-[70px] md:h-[110px] -ml-2 first:ml-0'
+                                                                        ? '[--cs:0.38] md:[--cs:0.52] -ml-2.5 md:-ml-2 first:ml-0'
+                                                                        : '[--cs:0.50] md:[--cs:0.64] -ml-2 first:ml-0'
                                                                 }`}
+                                                                style={{
+                                                                    width: 'calc(120px * var(--cs))',
+                                                                    height: 'calc(188px * var(--cs))',
+                                                                }}
                                                             >
-                                                                <CardFront card={card} isReversed={card.isReversed} />
+                                                                <div
+                                                                    className="origin-top-left pointer-events-none"
+                                                                    style={{
+                                                                        width: 120,
+                                                                        height: 188,
+                                                                        transform: 'scale(var(--cs))',
+                                                                    }}
+                                                                >
+                                                                    <CardFront card={card} isReversed={card.isReversed} />
+                                                                </div>
                                                             </motion.button>
                                                         );
                                                     })}
